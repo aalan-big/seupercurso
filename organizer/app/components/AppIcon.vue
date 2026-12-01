@@ -8,6 +8,7 @@ const props = withDefaults(
       | 'kits'
       | 'cronometragem'
       | 'resultados'
+      | 'sorteio'
       | 'checkin'
       | 'financeiro'
       | 'verificacao'
@@ -79,6 +80,14 @@ const iconSize = computed(() => (typeof props.size === 'number' ? `${props.size}
       <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
       <path d="m3.3 7 8.7 5 8.7-5" />
       <path d="M12 22V12" />
+    </g>
+
+    <!-- Sorteio / Gift -->
+    <g v-else-if="name === 'sorteio'">
+      <rect x="3" y="8" width="18" height="4" rx="1" />
+      <path d="M12 8v13" />
+      <path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7" />
+      <path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5" />
     </g>
 
     <!-- Cronometragem / Timer / Stopwatch -->

@@ -32,6 +32,8 @@ import { OrganizadorService } from './organizador.service';
 import { ServidorPublicoService } from './servidor-publico.service';
 import { FuncionarioEmpresaService } from './funcionario-empresa.service';
 import { ImportacaoAtletasService } from './importacao-atletas.service';
+import { SorteioService } from './sorteio.service';
+import { CriarSorteioDto } from './dto/criar-sorteio.dto';
 import { CreateEventoDto } from './dto/create-evento.dto';
 import { UpdateEventoDto } from './dto/update-evento.dto';
 import { CreateModalidadeDto } from './dto/create-modalidade.dto';
@@ -55,6 +57,7 @@ export class OrganizadorController {
     private readonly servidorPublicoService: ServidorPublicoService,
     private readonly funcionarioEmpresaService: FuncionarioEmpresaService,
     private readonly importacaoAtletasService: ImportacaoAtletasService,
+    private readonly sorteioService: SorteioService,
   ) {}
 
   @HttpCode(HttpStatus.CREATED)
@@ -1086,6 +1089,63 @@ export class OrganizadorController {
     @Param('importacaoId', new ParseUUIDPipe()) importacaoId: string,
   ) {
     return this.importacaoAtletasService.desfazer(user.userId, id, importacaoId);
+  }
+
+  // Sorteio de brinde: so o organizador dono do evento.
+  @Get('eventos/:eventoId/sorteios')
+  listarSorteios(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('eventoId', new ParseUUIDPipe()) eventoId: string,
+  ) {
+    return this.sorteioService.listar(user.userId, eventoId);
+  }
+
+  @Get('eventos/:eventoId/sorteios/:sorteioId')
+  obterSorteio(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('eventoId', new ParseUUIDPipe()) eventoId: string,
+    @Param('sorteioId', new ParseUUIDPipe()) sorteioId: string,
+  ) {
+    return this.sorteioService.obter(user.userId, eventoId, sorteioId);
+  }
+
+  @Post('eventos/:eventoId/sorteios')
+  criarSorteio(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('eventoId', new ParseUUIDPipe()) eventoId: string,
+    @Body() dto: CriarSorteioDto,
+  ) {
+    return this.sorteioService.criar(user.userId, eventoId, dto);
+  }
+
+  @Delete('eventos/:eventoId/sorteios/:sorteioId')
+  removerSorteio(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('eventoId', new ParseUUIDPipe()) eventoId: string,
+    @Param('sorteioId', new ParseUUIDPipe()) sorteioId: string,
+  ) {
+    return this.sorteioService.remover(user.userId, eventoId, sorteioId);
+  }
+
+  @HttpCode(HttpStatus.OK)
+  @Post('eventos/:eventoId/sorteios/:sorteioId/sortear')
+  sortear(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('eventoId', new ParseUUIDPipe()) eventoId: string,
+    @Param('sorteioId', new ParseUUIDPipe()) sorteioId: string,
+  ) {
+    return this.sorteioService.sortear(user.userId, eventoId, sorteioId);
+  }
+
+  @HttpCode(HttpStatus.OK)
+  @Post('eventos/:eventoId/sorteios/:sorteioId/ganhadores/:ganhadorId/ressortear')
+  ressortear(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('eventoId', new ParseUUIDPipe()) eventoId: string,
+    @Param('sorteioId', new ParseUUIDPipe()) sorteioId: string,
+    @Param('ganhadorId', new ParseUUIDPipe()) ganhadorId: string,
+  ) {
+    return this.sorteioService.ressortear(user.userId, eventoId, sorteioId, ganhadorId);
   }
 }
 

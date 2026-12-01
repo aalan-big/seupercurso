@@ -6,6 +6,7 @@ import { ServidorPublicoParserService } from './servidor-publico-parser.service'
 import { FuncionarioEmpresaService } from './funcionario-empresa.service';
 import { FuncionarioEmpresaParserService } from './funcionario-empresa-parser.service';
 import { ImportacaoAtletasService } from './importacao-atletas.service';
+import { SorteioService } from './sorteio.service';
 import { PagamentoModule } from '../pagamento/pagamento.module';
 import { EmailModule } from '../email/email.module';
 
@@ -19,6 +20,7 @@ import { EmailModule } from '../email/email.module';
     FuncionarioEmpresaService,
     FuncionarioEmpresaParserService,
     ImportacaoAtletasService,
+    SorteioService,
   ],
   exports: [OrganizadorService, ServidorPublicoService],
 })

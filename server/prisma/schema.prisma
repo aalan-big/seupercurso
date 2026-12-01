@@ -394,6 +394,7 @@ model Evento {
   chipsCronometragem        ChipsCronometragem[]
   cotacoesCronometragem     CotacaoCronometragem[]
   importacoesAtletas        ImportacaoAtletas[]
+  sorteios                  Sorteio[]
 
   @@index([status, dataInicio])
 }
@@ -659,6 +660,7 @@ model Inscricao {
   servidorPublico ServidorPublico?
   funcionario     FuncionarioEmpresa?
   importacao      ImportacaoAtletas? @relation(fields: [importacaoId], references: [id])
+  sorteiosGanhos  SorteioGanhador[]
 
   @@index([status])
   @@index([pedidoId])
@@ -1081,4 +1083,51 @@ model AuditoriaCronometragem {
 
   @@index([cronometradoraId])
   @@index([eventoId])
+}
+
+// Sorteio de brinde feito pelo organizador no evento. Cada sorteio e um brinde
+// com uma quantidade; os ganhadores saem um por vez (tela do telao). Concorrem
+// as inscricoes CONFIRMADAS do evento, com filtro opcional por modalidade ou
+// categoria. Modalidade/categoria ficam como id + nome, sem chave estrangeira:
+// apagar uma categoria nao pode travar por causa de um sorteio antigo.
+model Sorteio {
+  id                          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventoId                    String   @db.Uuid
+  brinde                      String
+  quantidade                  Int      @default(1)
+  modalidadeId                String?  @db.Uuid
+  modalidadeNome              String?
+  categoriaId                 String?  @db.Uuid
+  categoriaNome               String?
+  /// Quem ja ganhou outro brinde deste evento nao concorre neste.
+  excluirGanhadoresAnteriores Boolean  @default(true)
+  createdAt                   DateTime @default(now())
+
+  evento     Evento            @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  ganhadores SorteioGanhador[]
+
+  @@index([eventoId])
+}
+
+enum StatusGanhadorSorteio {
+  GANHADOR
+  /// Nao estava presente: o organizador sorteou outro no lugar.
+  AUSENTE
+}
+
+model SorteioGanhador {
+  id          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sorteioId   String                @db.Uuid
+  inscricaoId String                @db.Uuid
+  status      StatusGanhadorSorteio @default(GANHADOR)
+  sorteadoEm  DateTime              @default(now())
+  ausenteEm   DateTime?
+
+  sorteio   Sorteio   @relation(fields: [sorteioId], references: [id], onDelete: Cascade)
+  // Inscricao apagada (desfazer importacao, limpeza) leva o registro junto,
+  // em vez de travar a exclusao.
+  inscricao Inscricao @relation(fields: [inscricaoId], references: [id], onDelete: Cascade)
+
+  @@unique([sorteioId, inscricaoId])
+  @@index([inscricaoId])
 }

@@ -411,6 +411,82 @@ export class EmailService {
     );
   }
 
+  /** Sorteio de brinde: o atleta foi sorteado. */
+  async enviarGanhadorSorteio(params: {
+    email: string;
+    nomeAtleta: string;
+    nomeEvento: string;
+    brinde: string;
+  }) {
+    const nomeAtleta = this.escapeHtml(params.nomeAtleta);
+    const nomeEvento = this.escapeHtml(params.nomeEvento);
+    const brinde = this.escapeHtml(params.brinde);
+
+    const conteudoHtml = `
+      <span class="badge-success">Você foi sorteado(a)!</span>
+      <p style="font-size: 16px; font-weight: 700; color: #0f172a; margin-top: 0;">Parabéns, ${nomeAtleta}!</p>
+      <p style="color: #475569;">
+        Você foi sorteado(a) no evento <strong>${nomeEvento}</strong> e ganhou:
+      </p>
+      <div class="card" style="text-align: center;">
+        <p style="margin: 0; font-size: 20px; font-weight: 900; color: #f97316;">${brinde}</p>
+      </div>
+      <p style="color: #475569;">
+        Procure a organização do evento para retirar o seu brinde.
+      </p>
+    `;
+
+    const html = this.renderBaseTemplate({
+      tituloHeader: 'Você ganhou!',
+      subtituloHeader: `Sorteio de brinde · ${nomeEvento}`,
+      conteudoHtml,
+    });
+
+    return this.enviarMail(
+      params.email,
+      `[${params.nomeEvento}] Você foi sorteado(a): ${params.brinde}`,
+      html,
+    );
+  }
+
+  /** Sorteio de brinde: o ganhador nao estava presente e houve novo sorteio. */
+  async enviarSorteioRefeitoAusente(params: {
+    email: string;
+    nomeAtleta: string;
+    nomeEvento: string;
+    brinde: string;
+  }) {
+    const nomeAtleta = this.escapeHtml(params.nomeAtleta);
+    const nomeEvento = this.escapeHtml(params.nomeEvento);
+    const brinde = this.escapeHtml(params.brinde);
+
+    const conteudoHtml = `
+      <p style="font-size: 16px; font-weight: 700; color: #0f172a; margin-top: 0;">Olá, ${nomeAtleta}!</p>
+      <p style="color: #475569;">
+        Você havia sido sorteado(a) para ganhar <strong>${brinde}</strong> no evento <strong>${nomeEvento}</strong>.
+      </p>
+      <p style="color: #475569;">
+        Como você não estava presente no evento no momento do sorteio, foi feito um novo sorteio
+        apenas entre os atletas que estavam presentes, e o brinde ficou com outra pessoa.
+      </p>
+      <p style="color: #475569;">
+        Agradecemos a sua participação e esperamos ver você nos próximos eventos!
+      </p>
+    `;
+
+    const html = this.renderBaseTemplate({
+      tituloHeader: 'Novo sorteio realizado',
+      subtituloHeader: `Sorteio de brinde · ${nomeEvento}`,
+      conteudoHtml,
+    });
+
+    return this.enviarMail(
+      params.email,
+      `[${params.nomeEvento}] Novo sorteio do brinde ${params.brinde}`,
+      html,
+    );
+  }
+
   /**
    * Avisos da cotacao de cronometragem para o organizador: proposta recebida,
    * pagamento confirmado ou cotacao cancelada pela equipe.

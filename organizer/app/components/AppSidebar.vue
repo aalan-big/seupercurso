@@ -54,6 +54,9 @@ const linkClasse = 'flex items-center gap-2 rounded-lg px-3 py-2 text-slate-600 
       <NuxtLink to="/resultados" :class="linkClasse" active-class="bg-warning/10 text-primary font-bold" @click="emit('fechar')">
         <AppIcon name="resultados" size="18" class="text-slate-500" /> Resultados
       </NuxtLink>
+      <NuxtLink to="/sorteios" :class="linkClasse" active-class="bg-warning/10 text-primary font-bold" @click="emit('fechar')">
+        <AppIcon name="sorteio" size="18" class="text-slate-500" /> Sorteios
+      </NuxtLink>
       <NuxtLink to="/checkin" :class="linkClasse" active-class="bg-warning/10 text-primary font-bold" @click="emit('fechar')">
         <AppIcon name="checkin" size="18" class="text-slate-500" /> Check-in
       </NuxtLink>
