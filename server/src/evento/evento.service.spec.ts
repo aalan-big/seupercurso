@@ -395,7 +395,7 @@ describe('EventoService', () => {
 
       const res = await service.validarCupom(UUID_EVENTO, 'bb10', 'usuario-1');
 
-      expect(res).toEqual({ valido: true, codigo: 'BB10', percentualDesconto: 10 });
+      expect(res).toEqual({ valido: true, codigo: 'BB10', percentualDesconto: 10, cortesiaSemTaxa: true });
       const where = prisma.inscricao.count.mock.calls[0][0].where;
       expect(where.OR[1].clienteId).toEqual({ not: 'cliente-1' });
     });

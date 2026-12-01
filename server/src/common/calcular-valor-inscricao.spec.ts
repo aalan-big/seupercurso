@@ -326,9 +326,9 @@ describe('taxa do site com cupom', () => {
     expect(r).toEqual({ valor: 40, baseComissao: 40 });
   });
 
-  it('cupom de 100%: valor zero, mas a taxa sai do preco cheio', async () => {
+  it('cupom de 100%: inscricao de graca, sem taxa do site', async () => {
     const r = await calcularValoresInscricao(comCupom(100), { ...ctx, cupomId: 'cupom-1' });
-    expect(r).toEqual({ valor: 0, baseComissao: 40 });
+    expect(r).toEqual({ valor: 0, baseComissao: 0 });
   });
 
   it('cupom parcial: taxa sobre o valor com desconto', async () => {
@@ -348,7 +348,7 @@ describe('taxa do site com cupom', () => {
     expect(r).toEqual({ valor: 63, baseComissao: 63 });
   });
 
-  it('cupom de 99%: taxa sobre o pouco que sobra (so o 100% usa o preco cheio)', async () => {
+  it('cupom de 99%: taxa sobre o pouco que sobra', async () => {
     const r = await calcularValoresInscricao(comCupom(99), { ...ctx, cupomId: 'cupom-1' });
     expect(r).toEqual({ valor: 0.4, baseComissao: 0.4 });
   });
@@ -361,17 +361,17 @@ describe('taxa do site com cupom', () => {
     expect(r).toEqual({ valor: 50, baseComissao: 50 });
   });
 
-  it('cortesia liberada pelo admin: sem taxa no cupom de 100%', async () => {
+  it('cupom antigo marcado como cortesia no banco: mesmo resultado', async () => {
     const r = await calcularValoresInscricao(comCupom(100, true), { ...ctx, cupomId: 'cupom-1' });
     expect(r).toEqual({ valor: 0, baseComissao: 0 });
   });
 
-  it('a camisa opcional entra na base da taxa como antes', async () => {
+  it('cupom de 100% com camisa opcional: paga a camisa, taxa so sobre ela', async () => {
     const r = await calcularValoresInscricao(
       comCupom(100, false, { camisaOpcional: true, valorCamisaOpcional: 30 }),
       { ...ctx, cupomId: 'cupom-1', incluiCamisa: true },
     );
-    expect(r).toEqual({ valor: 30, baseComissao: 70 });
+    expect(r).toEqual({ valor: 30, baseComissao: 30 });
   });
 
   describe('dividirComissao', () => {

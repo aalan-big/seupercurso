@@ -689,10 +689,9 @@ export class InscricaoService {
     }
 
     const valorTotal = inscricoesParaCriar.reduce((acc, i) => acc + i.valor, 0);
-    // R$ 0 so entra de graca se tambem nao houver taxa do site: o cupom de 100%
-    // zera o valor, mas a taxa sai do preco antes do cupom e o atleta a paga
-    // no PIX (ver PagamentoService.create). Cortesia sem taxa so pelo admin
-    // (Cupom.cortesiaSemTaxa), servidor isento ou evento gratuito.
+    // R$ 0 entra de graca (cupom de 100%, servidor isento, evento gratuito).
+    // A taxa do site sai do valor pago, entao com R$ 0 ela tambem e zero; a
+    // checagem fica como garantia caso a base da taxa volte a diferir do valor.
     const taxaSemValor =
       valorTotal === 0
         ? await this.taxaDoSiteNoPedido(inscricoesParaCriar, dto.items[0]?.categoriaId)

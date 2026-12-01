@@ -36,10 +36,9 @@ export interface ValoresInscricao {
   valor: number;
   /**
    * Base sobre a qual sai a taxa do site: o valor que o atleta paga, cupom
-   * parcial incluido (evento de R$ 70 com cupom de 10% = taxa sobre R$ 63).
-   * Excecao: cupom de 100% zeraria a taxa junto, entao nele a taxa sai do preco
-   * antes do cupom e o atleta paga so ela. So o cupom de cortesia liberado pelo
-   * admin (`Cupom.cortesiaSemTaxa`) entra sem taxa nenhuma.
+   * incluido (evento de R$ 70 com cupom de 10% = taxa sobre R$ 63). Cupom de
+   * 100% zera a taxa junto e a inscricao sai de graca, como era antes de
+   * 2026-11-13. `Cupom.cortesiaSemTaxa` ficou sem uso (coluna mantida no banco).
    */
   baseComissao: number;
 }
@@ -96,16 +95,12 @@ export async function calcularValoresInscricao(
   }
 
   let descontoCupom = 0;
-  let cupomZeraInscricao = false;
   if (ctx.cupomId && percentualFuncionario <= 0) {
     const cupom = await prisma.cupom.findUnique({ where: { id: ctx.cupomId } });
     if (cupom?.ativo) {
       descontoCupom = valor * (Number(cupom.percentualDesconto) / 100);
-      cupomZeraInscricao =
-        Number(cupom.percentualDesconto) >= 100 && !cupom.cortesiaSemTaxa;
     }
   }
-  const valorSemCupom = valor;
   valor -= descontoCupom;
 
   // Camisa opcional escolhida pelo participante. A inscricao ja criada traz o
@@ -125,10 +120,6 @@ export async function calcularValoresInscricao(
   // `Evento.comissaoPagaPeloAtleta`, e somada la como taxa de servico. Somar
   // aqui inflava a base sobre a qual a propria comissao era calculada.
   const valorFinal = Math.max(0, Number(valor.toFixed(2)));
-  // Taxa sobre o que o atleta paga; so o cupom de 100% (sem cortesia do admin)
-  // usa o preco antes do cupom, para a inscricao nao sair sem a taxa do site.
-  const baseComissao = cupomZeraInscricao
-    ? Math.max(0, Number((valorSemCupom + camisa).toFixed(2)))
-    : valorFinal;
-  return { valor: valorFinal, baseComissao };
+  // Taxa sempre sobre o que o atleta paga: cupom de 100% = sem taxa.
+  return { valor: valorFinal, baseComissao: valorFinal };
 }

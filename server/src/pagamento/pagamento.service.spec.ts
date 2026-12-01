@@ -467,7 +467,7 @@ describe('PagamentoService', () => {
     });
   });
 
-  describe('cupom de 100% cobra a taxa do site', () => {
+  describe('cupom de 100% e gratis', () => {
     const dtoPix = { inscricaoId: inscricaoPadrao.id, metodo: 'PIX' as any };
     const inscricaoComCupom = { ...inscricaoPadrao, cupomId: 'cupom-1' };
 
@@ -481,41 +481,11 @@ describe('PagamentoService', () => {
       });
     });
 
-    it('gera PIX so da taxa (10% do preco cheio), na conta da plataforma', async () => {
-      await service.create(usuarioId, dtoPix);
-
-      const params = gateway.gerarCobrancaPix.mock.calls[0][0];
-      // Preco 60, cupom de 100%: a taxa de R$ 6 e o que se cobra, mais a tarifa.
-      expect(params.valor).toBeGreaterThan(6);
-      expect(params.valor).toBeLessThan(9);
-      // Na nossa conta: sem token do organizador e sem application_fee.
-      expect(params.tokenRecebedor).toBeNull();
-      expect(params.comissaoPlataforma).toBe(0);
-      expect(mpOAuth.obterTokenValido).not.toHaveBeenCalled();
-      expect(prisma.$transaction).toHaveBeenCalled();
-      const criado = prisma.pagamento.create.mock.calls[0][0].data;
-      expect(criado).toEqual(
-        expect.objectContaining({ comissaoPlataforma: 6, naContaDaPlataforma: true }),
-      );
-    });
-
-    it('recusa cartao na cobranca so da taxa', async () => {
-      await expect(
-        service.create(usuarioId, { ...dtoPix, metodo: 'CARTAO_CREDITO', tokenCartao: 't' }),
-      ).rejects.toThrow(BadRequestException);
-      expect(gateway.processarPagamentoCartao).not.toHaveBeenCalled();
-    });
-
-    it('cortesia liberada pelo admin nao gera cobranca', async () => {
-      prisma.cupom.findUnique.mockResolvedValue({
-        id: 'cupom-1',
-        ativo: true,
-        percentualDesconto: '100',
-        cortesiaSemTaxa: true,
-      });
+    it('nao gera cobranca nenhuma, nem so da taxa', async () => {
       await expect(service.create(usuarioId, dtoPix)).rejects.toThrow(
         'Não há valor a pagar neste pedido.',
       );
+      expect(gateway.gerarCobrancaPix).not.toHaveBeenCalled();
     });
 
     it('venda sem cupom continua na conta do organizador', async () => {
@@ -528,6 +498,7 @@ describe('PagamentoService', () => {
       expect(prisma.pagamento.create.mock.calls[0][0].data.naContaDaPlataforma).toBe(false);
     });
 
+    // PIX so da taxa gerado antes da mudanca e pago depois: segue fechando certo.
     it('na confirmacao grava liquido zero do organizador e a tarifa certa', async () => {
       prisma.pagamento.findFirst.mockResolvedValue({
         id: 'pagamento-1',

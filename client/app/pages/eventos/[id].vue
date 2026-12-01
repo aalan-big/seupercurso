@@ -208,7 +208,7 @@ function copiarPixCode(code: string) {
 }
 
 const validandoCupom = ref(false)
-const cupomAplicadoInfo = ref<{ codigo: string; percentualDesconto: number; cortesiaSemTaxa?: boolean } | null>(null)
+const cupomAplicadoInfo = ref<{ codigo: string; percentualDesconto: number } | null>(null)
 const erroCupom = ref('')
 
 async function aplicarCupom() {
@@ -221,13 +221,12 @@ async function aplicarCupom() {
   validandoCupom.value = true
   try {
     const api = useApi()
-    const res = await api<{ valido: boolean; codigo: string; percentualDesconto: number; cortesiaSemTaxa?: boolean }>(
+    const res = await api<{ valido: boolean; codigo: string; percentualDesconto: number }>(
       `/eventos/${eventoId}/validar-cupom?codigo=${encodeURIComponent(cod)}`
     )
     cupomAplicadoInfo.value = {
       codigo: res.codigo,
-      percentualDesconto: res.percentualDesconto,
-      cortesiaSemTaxa: !!res.cortesiaSemTaxa
+      percentualDesconto: res.percentualDesconto
     }
   } catch (e: any) {
     cupomAplicadoInfo.value = null
@@ -891,25 +890,13 @@ const valorTotalCalculado = computed(() => {
   return carrinho.value.reduce((total, item) => total + calcularPrecoItem(item), 0)
 })
 
-// Base da taxa do site: o valor que o atleta paga, com cupom parcial e tudo.
-// So o cupom de 100% (sem cortesia do admin) usa o preco antes do cupom, para a
-// inscricao nao sair sem a taxa. Mesma regra do servidor (calcularValoresInscricao).
-const baseComissaoTotal = computed(() => {
-  const cupom = cupomAplicadoInfo.value
-  const ignorarCupom = !!cupom && cupom.percentualDesconto >= 100 && !cupom.cortesiaSemTaxa
-  return carrinho.value.reduce((total, item) => total + calcularPrecoItem(item, ignorarCupom), 0)
-})
+// Base da taxa do site: o valor que o atleta paga, cupom incluido. Cupom de
+// 100% zera a taxa junto e a inscricao sai de graca. Mesma regra do servidor
+// (calcularValoresInscricao).
+const baseComissaoTotal = computed(() => valorTotalCalculado.value)
 
-// De graca de verdade: sem valor e sem taxa (servidor isento, evento gratuito,
-// cortesia do admin). Cupom de 100% comum zera a inscricao, mas a taxa fica.
-const pedidoGratuito = computed(() => valorTotalCalculado.value === 0 && baseComissaoTotal.value === 0)
-
-// Cupom zerou a inscricao, mas a taxa do site continua: cobranca so por PIX.
-const somenteTaxa = computed(() => valorTotalCalculado.value === 0 && baseComissaoTotal.value > 0)
-
-watch(somenteTaxa, (so) => {
-  if (so) metodoPagamentoSelecionado.value = 'PIX'
-}, { immediate: true })
+// De graca: servidor isento, evento gratuito ou cupom de 100%.
+const pedidoGratuito = computed(() => valorTotalCalculado.value === 0)
 
 function selecionarModalidadeItem(item: ItemCarrinho, modalidadeId: string) {
   item.modalidadeId = modalidadeId
@@ -1323,7 +1310,7 @@ async function onInscrever(dadosCartao?: DadosCartaoTokenizado) {
     const batchRes = await criarBatch(itemsPayload)
 
     // Pedido de graca ja volta confirmado: servidores isentos, evento gratuito,
-    // cortesia do admin. Cupom de 100% comum volta pendente: falta a taxa do site.
+    // cupom de 100%.
     if (batchRes.status === 'CONFIRMADA') {
       inscricaoCriada.value = {
         pedidoId: batchRes.pedidoId,
@@ -2497,9 +2484,6 @@ async function onInscrever(dadosCartao?: DadosCartaoTokenizado) {
 
                 <div v-if="cupomAplicadoInfo" class="text-xs text-emerald-600 font-bold">
                   Cupom "{{ cupomAplicadoInfo.codigo }}" aplicado! Desconto de {{ cupomAplicadoInfo.percentualDesconto }}%.
-                  <span v-if="somenteTaxa" class="block font-normal text-slate-500">
-                    O cupom cobre a inscrição. Falta só a taxa de serviço do site, paga por PIX.
-                  </span>
                   <span v-if="carrinho.some((i) => descontoFuncionarioAtivo(i))" class="block font-normal text-slate-500">
                     Não vale para quem já tem o desconto de funcionário.
                   </span>
@@ -2522,7 +2506,6 @@ async function onInscrever(dadosCartao?: DadosCartaoTokenizado) {
                   </button>
 
                   <button
-                    v-if="!somenteTaxa"
                     @click="metodoPagamentoSelecionado = 'CREDITO'"
                     class="p-4 rounded-xl border text-center transition flex flex-col items-center justify-center space-y-1.5"
                     :class="metodoPagamentoSelecionado === 'CREDITO' ? 'bg-orange-50 border-orange-500 text-slate-900 font-bold shadow-sm' : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300'"

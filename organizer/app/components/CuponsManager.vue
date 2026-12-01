@@ -282,7 +282,7 @@ function formatarData(iso: string | null) {
           </div>
           <p class="mt-2 text-xs text-slate-500">
             O desconto vale sobre o valor da inscrição, e a taxa do site é calculada sobre o valor com desconto.
-            Num cupom de 100%, o atleta paga só a taxa do site.
+            Num cupom de 100%, a inscrição sai de graça.
           </p>
           <div class="mt-3 flex gap-2">
             <button

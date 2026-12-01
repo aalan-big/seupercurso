@@ -110,9 +110,10 @@ export class EventoService {
       valido: true,
       codigo: cupom.codigo,
       percentualDesconto: Number(cupom.percentualDesconto),
-      // No cupom de 100% a tela calcula a taxa do site sobre o preco antes do cupom, exceto na
-      // cortesia liberada pelo admin.
-      cortesiaSemTaxa: cupom.cortesiaSemTaxa,
+      // Sempre true desde que o cupom de 100% voltou a ser gratis: a pagina do
+      // evento antiga, ainda em cache no navegador de alguem, le este campo e
+      // com true ja mostra a inscricao gratuita (sem "pague so a taxa").
+      cortesiaSemTaxa: true,
     };
   }
 
