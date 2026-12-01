@@ -640,6 +640,9 @@ model Inscricao {
   importacaoId      String?         @db.Uuid
   /// E-mail do atleta trazido na planilha (so inscricao importada).
   atletaEmail       String?
+  /// Equipe/assessoria que o atleta informou na compra (opcional, texto
+  /// livre). So identificacao: aparece para o organizador e na planilha.
+  equipe            String?
   dataInscricao     DateTime        @default(now())
   status            StatusInscricao @default(PENDENTE_PAGAMENTO)
 

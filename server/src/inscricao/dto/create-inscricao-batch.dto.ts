@@ -7,6 +7,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -83,6 +84,12 @@ export class CreateInscricaoItemDto {
   @IsOptional()
   @IsString()
   matriculaFuncionario?: string;
+
+  /// Equipe/assessoria do atleta, opcional e livre. So identificacao.
+  @IsOptional()
+  @IsString()
+  @MaxLength(60, { message: 'O nome da equipe pode ter no máximo 60 caracteres.' })
+  equipe?: string;
 }
 
 export class CreateInscricaoBatchDto {

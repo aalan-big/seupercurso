@@ -47,6 +47,12 @@ import { ValidarFuncionarioDto } from './dto/validar-funcionario.dto';
 import { EmailService } from '../email/email.service';
 import { TentativaAnteriorService } from '../pagamento/tentativa-anterior.service';
 
+/** Equipe digitada na compra: sem espacos sobrando; vazia vira null. */
+function normalizarEquipe(equipe?: string | null): string | null {
+  const limpa = (equipe ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  return limpa || null;
+}
+
 @Injectable()
 export class InscricaoService {
   private readonly logger = new Logger(InscricaoService.name);
@@ -347,6 +353,7 @@ export class InscricaoService {
       funcionarioEmpresaId?: string | null;
       inscricaoPendenteParaCancelar?: string | null;
       isGratuitoEvento?: boolean;
+      equipe: string | null;
     }> = [];
 
     const cpfsNoCarrinho = new Set<string>();
@@ -685,6 +692,7 @@ export class InscricaoService {
         funcionarioEmpresaId,
         inscricaoPendenteParaCancelar,
         isGratuitoEvento: eventoGratuito,
+        equipe: normalizarEquipe(item.equipe),
       });
     }
 
@@ -791,6 +799,7 @@ export class InscricaoService {
             matriculaFuncionario: itemData.matriculaFuncionario || null,
             percentualFuncionario: itemData.percentualFuncionario ?? null,
             isGratuitoEvento: itemData.isGratuitoEvento ?? false,
+            equipe: itemData.equipe,
             status: ehTotalmenteGratuito
               ? StatusInscricao.CONFIRMADA
               : StatusInscricao.PENDENTE_PAGAMENTO,
@@ -1224,6 +1233,8 @@ export class InscricaoService {
         atletaDataNascimento: pfDestino.dataNascimento,
         atletaGenero: pfDestino.genero,
         atletaPcd: pfDestino.pcd,
+        // A equipe era de quem repassou; o novo atleta nao informou nenhuma.
+        equipe: null,
       },
     });
   }

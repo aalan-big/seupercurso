@@ -221,6 +221,7 @@ describe('InscricaoService', () => {
           atletaDataNascimento: pfDestino.dataNascimento,
           atletaGenero: 'FEMININO',
           atletaPcd: false,
+          equipe: null,
         },
       });
     });
@@ -1197,6 +1198,21 @@ describe('InscricaoService', () => {
       });
 
       expect(tx.inscricao.create).toHaveBeenCalledTimes(2);
+    });
+
+    it('grava a equipe informada (limpa) e deixa vazio como null', async () => {
+      const semLimite = { ...cupomLimitado, quantidadeMaxima: null };
+      prisma.cupom.findFirst.mockResolvedValue(semLimite);
+      prisma.cupom.findUnique.mockResolvedValue(semLimite);
+      await service.createBatch(usuarioId, {
+        items: [
+          { ...atletaComCupom('11111111111'), equipe: '  Corre   Iguatu  ' },
+          { ...atletaComCupom('22222222222'), equipe: '   ' },
+        ],
+      });
+
+      const equipes = tx.inscricao.create.mock.calls.map((c: any) => c[0].data.equipe);
+      expect(equipes).toEqual(['Corre Iguatu', null]);
     });
 
     it('cupom de 100% entra de graca, sem taxa do site', async () => {

@@ -494,6 +494,9 @@ function formatarData(iso: string) {
 
             <td class="px-4 py-3.5 group-hover:text-blue-600 transition">
               <div class="font-bold text-slate-900">{{ nomeCliente(inscrito) }}</div>
+              <span v-if="inscrito.equipe" class="text-[10px] font-semibold text-slate-500 block">
+                Equipe: {{ inscrito.equipe }}
+              </span>
               <span v-if="compradorTitular(inscrito)" class="text-[10px] font-semibold text-slate-400 block">
                 {{ compradorTitular(inscrito) }}
               </span>
@@ -545,6 +548,9 @@ function formatarData(iso: string) {
                 <h3 class="font-black text-base text-slate-900 truncate">{{ nomeCliente(atletaSelecionado) }}</h3>
                 <p class="text-xs text-slate-500 truncate">
                   CPF: {{ documentoCliente(atletaSelecionado) }} · {{ atletaSelecionado.cliente.usuario.email }}
+                </p>
+                <p v-if="atletaSelecionado.equipe" class="text-xs font-semibold text-slate-600 truncate">
+                  Equipe: {{ atletaSelecionado.equipe }}
                 </p>
                 <span v-if="compradorTitular(atletaSelecionado)" class="block text-orange-600 font-bold text-xs mt-0.5 truncate">
                   <UserRound :size="12" class="inline -mt-0.5" /> {{ compradorTitular(atletaSelecionado) }}

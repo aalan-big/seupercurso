@@ -549,7 +549,7 @@ export class CronometragemService {
         largada_id: ins.categoria?.modalidadeId || largadasOut[0].id,
         sexo: genero === 'MASCULINO' ? 'M' : genero === 'FEMININO' ? 'F' : null,
         data_nascimento: dataNasc ? dataNasc.toISOString().slice(0, 10) : null,
-        equipe: null,
+        equipe: ins.equipe || null,
         perna: null,
       });
     }

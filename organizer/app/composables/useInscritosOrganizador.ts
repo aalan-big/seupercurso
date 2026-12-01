@@ -4,6 +4,7 @@ export interface InscritoOrganizador {
   id: string
   numeroPeito: string | null
   tamanhoCamisa: string | null
+  equipe?: string | null
   incluiCamisa?: boolean
   valorCamisa?: number | string | null
   modeloCamisa?: { id: string; nome: string } | null

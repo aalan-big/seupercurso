@@ -145,6 +145,8 @@ interface ItemCarrinho {
   funcionarioValidado?: boolean
   funcionarioValidando?: boolean
   funcionarioErro?: string
+  // Equipe/assessoria, opcional: so para o atleta se identificar.
+  equipe?: string
 }
 
 // Modal Lightbox de fotos de modelos de camisa
@@ -1294,6 +1296,7 @@ async function onInscrever(dadosCartao?: DadosCartaoTokenizado) {
         dependenteId: item.dependenteId,
         matriculaServidor: isencaoServidorAtiva(item) ? item.matriculaServidor?.trim() : undefined,
         matriculaFuncionario: descontoFuncionarioAtivo(item) ? item.matriculaFuncionario?.trim() : undefined,
+        equipe: item.equipe?.trim() || undefined,
         documentoIdosoUrl: descontoFuncionarioAtivo(item) ? undefined : (item.documentoIdosoUrl || undefined),
         atleta: item.tipo === 'MANUAL'
           ? {
@@ -2082,6 +2085,22 @@ async function onInscrever(dadosCartao?: DadosCartaoTokenizado) {
                       </div>
                     </div>
                   </div>
+                </div>
+
+                <!-- Equipe (opcional) -->
+                <div class="space-y-2 pt-4 border-t border-slate-200">
+                  <label :for="`equipe-${item.uid}`" class="block text-xs font-black uppercase tracking-wider text-slate-700">
+                    Equipe de {{ item.nome.split(' ')[0] }} <span class="font-semibold normal-case tracking-normal text-slate-500">(opcional)</span>
+                  </label>
+                  <input
+                    :id="`equipe-${item.uid}`"
+                    v-model="item.equipe"
+                    type="text"
+                    maxlength="60"
+                    placeholder="Ex.: assessoria, grupo de corrida ou empresa"
+                    class="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-slate-800 focus:border-orange-500 focus:bg-white focus:outline-none"
+                  />
+                  <p class="text-[11px] text-slate-500">Se não corre por nenhuma equipe, deixe em branco.</p>
                 </div>
 
                 <!-- SEÇÃO DE CAMISETA / MODELO / TAMANHO -->
