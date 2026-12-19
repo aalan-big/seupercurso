@@ -3,6 +3,7 @@ const props = defineProps<{ aberto?: boolean }>()
 const emit = defineEmits<{ fechar: [] }>()
 
 const { user, logout } = useAuth()
+const { organizador } = useOrganizador()
 
 const iniciais = computed(() => (user.value?.email || '?').slice(0, 2).toUpperCase())
 
@@ -41,6 +42,15 @@ const linkClasse = 'flex items-center gap-2 rounded-lg px-3 py-2 text-slate-600 
       </NuxtLink>
       <NuxtLink to="/eventos" :class="linkClasse" active-class="bg-warning/10 text-primary font-bold" @click="emit('fechar')">
         <AppIcon name="eventos" size="18" class="text-slate-500" /> Meus eventos
+      </NuxtLink>
+      <NuxtLink
+        v-if="organizador?.combosLiberados"
+        to="/combos"
+        :class="linkClasse"
+        active-class="bg-warning/10 text-primary font-bold"
+        @click="emit('fechar')"
+      >
+        <AppIcon name="combo" size="18" class="text-slate-500" /> Combos
       </NuxtLink>
       <NuxtLink to="/inscritos" :class="linkClasse" active-class="bg-warning/10 text-primary font-bold" @click="emit('fechar')">
         <AppIcon name="inscritos" size="18" class="text-slate-500" /> Inscritos

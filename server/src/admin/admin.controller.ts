@@ -18,6 +18,7 @@ import { AdminService } from './admin.service';
 import { NotificacaoAdminService } from './notificacao-admin.service';
 import { MotivoDto } from './dto/motivo.dto';
 import { ComissaoDto } from './dto/comissao.dto';
+import { LiberarCombosDto } from './dto/liberar-combos.dto';
 import { BloqueioCupomDto } from './dto/bloqueio-cupom.dto';
 import { ImportacaoAtletasConfigDto } from './dto/importacao-atletas-config.dto';
 import { FuncionariosConfigDto } from './dto/funcionarios-config.dto';
@@ -145,6 +146,12 @@ export class AdminController {
   @Post('organizadores/:id/comissao')
   atualizarComissaoOrganizador(@Param('id') id: string, @Body() dto: ComissaoDto) {
     return this.adminService.atualizarComissaoOrganizador(id, dto.comissaoPercentual);
+  }
+
+  @HttpCode(HttpStatus.OK)
+  @Post('organizadores/:id/combos')
+  liberarCombos(@Param('id') id: string, @Body() dto: LiberarCombosDto) {
+    return this.adminService.liberarCombos(id, dto.liberado);
   }
 
   @Get('eventos')

@@ -48,7 +48,7 @@ import { EmailService } from '../email/email.service';
 import { TentativaAnteriorService } from '../pagamento/tentativa-anterior.service';
 
 /** Equipe digitada na compra: sem espacos sobrando; vazia vira null. */
-function normalizarEquipe(equipe?: string | null): string | null {
+export function normalizarEquipe(equipe?: string | null): string | null {
   const limpa = (equipe ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
   return limpa || null;
 }
@@ -129,8 +129,14 @@ export class InscricaoService {
         status: StatusInscricao.PENDENTE_PAGAMENTO,
         categoria: { modalidade: { eventoId: lote.eventoId } },
       },
+      include: { comboItem: true },
     });
 
+    if (inscricaoPendenteAnterior?.comboItem) {
+      throw new ConflictException(
+        'Você tem um combo aguardando pagamento que inclui esta prova. Pague ou cancele o combo em "Meus Eventos" antes de continuar.',
+      );
+    }
     if (inscricaoPendenteAnterior) {
       // Se havia uma tentativa pendente anterior não paga, cancela para liberar a vaga e o cupom
       await this.prisma.inscricao.update({
@@ -953,6 +959,18 @@ export class InscricaoService {
         pagamentos: { orderBy: { createdAt: 'desc' } },
         resultado: true,
         certificado: true,
+        comboItem: {
+          select: {
+            compra: {
+              select: {
+                id: true,
+                comboNome: true,
+                opcaoNome: true,
+                _count: { select: { itens: true } },
+              },
+            },
+          },
+        },
       },
       orderBy: { dataInscricao: 'desc' },
     });
@@ -963,6 +981,7 @@ export class InscricaoService {
 
     const inscricao = await this.prisma.inscricao.findUnique({
       where: { id: inscricaoId },
+      include: { comboItem: true },
     });
 
     if (!inscricao || inscricao.clienteId !== clienteId) {
@@ -975,7 +994,19 @@ export class InscricaoService {
       );
     }
 
-  return this.prisma.inscricao.update({
+    // Combo ainda nao pago: e um pagamento so, entao cancela todas as provas.
+    if (inscricao.comboItem) {
+      await this.prisma.inscricao.updateMany({
+        where: {
+          comboItem: { compraId: inscricao.comboItem.compraId },
+          status: StatusInscricao.PENDENTE_PAGAMENTO,
+        },
+        data: { status: StatusInscricao.CANCELADA },
+      });
+      return { ...inscricao, status: StatusInscricao.CANCELADA };
+    }
+
+    return this.prisma.inscricao.update({
       where: { id: inscricaoId },
       data: { status: StatusInscricao.CANCELADA },
     });
@@ -1044,6 +1075,7 @@ export class InscricaoService {
       where: { id: inscricaoId },
       include: {
         categoria: { include: { modalidade: { include: { evento: true } } } },
+        comboItem: true,
       },
     });
 
@@ -1089,6 +1121,15 @@ export class InscricaoService {
       );
     }
 
+    if (
+      inscricao.comboItem &&
+      novaCategoria.modalidadeId !== inscricao.categoria.modalidadeId
+    ) {
+      throw new BadRequestException(
+        'Esta inscrição faz parte de um combo, que não mistura distâncias. Você pode trocar só a categoria.',
+      );
+    }
+
     this.validarElegibilidadeCategoria(
       novaCategoria,
       cliente.pf,
@@ -1108,56 +1149,31 @@ export class InscricaoService {
   ) {
     const clienteId = await this.getClienteIdOuFalhar(usuarioId);
 
+    const include = {
+      categoria: { include: { modalidade: { include: { evento: true } } } },
+      comboItem: true,
+    } as const;
     const inscricao = await this.prisma.inscricao.findUnique({
       where: { id: inscricaoId },
-      include: {
-        categoria: { include: { modalidade: { include: { evento: true } } } },
-      },
+      include,
     });
 
     if (!inscricao || inscricao.clienteId !== clienteId) {
       throw new NotFoundException('Inscrição não encontrada.');
     }
 
-    // Importada de outro site: o pagamento foi la, quem mexe e o organizador.
-    this.garantirNaoImportada(inscricao);
-
-    if (inscricao.status === StatusInscricao.CANCELADA || inscricao.status === StatusInscricao.EXPIRADA) {
-      throw new BadRequestException(
-        'Inscrições canceladas ou expiradas não podem ser transferidas.',
-      );
+    // Combo foi comprado junto e so muda de dono junto: cada regra abaixo
+    // precisa valer em todas as provas, ou nada e transferido.
+    const inscricoes = inscricao.comboItem
+      ? await this.prisma.inscricao.findMany({
+          where: { comboItem: { compraId: inscricao.comboItem.compraId } },
+          include,
+        })
+      : [inscricao];
+    if (inscricao.comboItem) {
+      this.garantirComboTransferivel(inscricoes, clienteId);
     }
-
-    if (inscricao.kitEntregueEm) {
-      throw new BadRequestException(
-        'O kit desta inscrição já foi retirado e ela não pode mais ser transferida.',
-      );
-    }
-
-    // O desconto e da pessoa da lista: transferido, iria para quem nao e
-    // funcionario pagando o preco de funcionario.
-    if (inscricao.isFuncionario) {
-      throw new BadRequestException(
-        'Inscrições com desconto de funcionário são pessoais e não podem ser transferidas.',
-      );
-    }
-
-    if (!inscricao.categoria.modalidade.evento.permiteTransferencia) {
-      throw new BadRequestException(
-        'Este evento não permite transferência de titulares.',
-      );
-    }
-
-    const eventoTransf = inscricao.categoria.modalidade.evento;
-    const agoraTransf = new Date();
-    if (
-      eventoTransf.camisasBloqueadas ||
-      (eventoTransf.limiteTrocaCamisaAté && eventoTransf.limiteTrocaCamisaAté < agoraTransf)
-    ) {
-      throw new BadRequestException(
-        'O prazo para transferência de titularidade já foi encerrado, pois os kits deste evento já foram enviados para produção.',
-      );
-    }
+    for (const i of inscricoes) this.garantirTransferivel(i);
 
     const usuarioDestino = await this.prisma.usuario.findUnique({
       where: { email: emailDestino.toLowerCase().trim() },
@@ -1183,11 +1199,145 @@ export class InscricaoService {
       );
     }
 
+    for (const i of inscricoes) {
+      await this.garantirDestinoPodeReceber(i, pfDestino);
+    }
+
+    const data = {
+      clienteId: usuarioDestino.cliente.id,
+      numeroPeito: null, // reseta o número de peito para reassociação
+      // Antes ficavam os dados de quem repassou: a conta nova, a lista do
+      // organizador, o check-in e a cronometragem mostravam o nome antigo.
+      dependenteId: null,
+      atletaNome: pfDestino.nomeCompleto,
+      atletaCpf: pfDestino.cpf,
+      atletaDataNascimento: pfDestino.dataNascimento,
+      atletaGenero: pfDestino.genero,
+      atletaPcd: pfDestino.pcd,
+      // A equipe era de quem repassou; o novo atleta nao informou nenhuma.
+      equipe: null,
+    };
+
+    if (inscricao.comboItem) {
+      await this.prisma.inscricao.updateMany({
+        where: { id: { in: inscricoes.map((i) => i.id) } },
+        data,
+      });
+      return { ...inscricao, ...data };
+    }
+
+    return this.prisma.inscricao.update({ where: { id: inscricaoId }, data });
+  }
+
+  private garantirComboTransferivel(
+    inscricoes: Array<{
+      clienteId: string;
+      status: StatusInscricao;
+      categoria: { modalidade: { evento: { nome: string; dataFim: Date } } };
+    }>,
+    clienteId: string,
+  ) {
+    if (inscricoes.some((i) => i.status === StatusInscricao.PENDENTE_PAGAMENTO)) {
+      throw new BadRequestException(
+        'Pague o combo antes de transferir as inscrições.',
+      );
+    }
+    if (
+      inscricoes.some(
+        (i) => i.status !== StatusInscricao.CONFIRMADA || i.clienteId !== clienteId,
+      )
+    ) {
+      throw new BadRequestException(
+        'O combo só pode ser transferido inteiro, e uma das provas não está mais ativa. Fale com o organizador.',
+      );
+    }
+    const passada = inscricoes.find(
+      (i) => i.categoria.modalidade.evento.dataFim < new Date(),
+    );
+    if (passada) {
+      throw new BadRequestException(
+        `O combo só pode ser transferido inteiro, e "${passada.categoria.modalidade.evento.nome}" já aconteceu.`,
+      );
+    }
+  }
+
+  /** Regras da propria inscricao (nao de quem recebe) para mudar de dono. */
+  private garantirTransferivel(inscricao: {
+    importacaoId: string | null;
+    status: StatusInscricao;
+    kitEntregueEm: Date | null;
+    isFuncionario: boolean;
+    categoria: {
+      modalidade: {
+        evento: {
+          permiteTransferencia: boolean;
+          camisasBloqueadas: boolean;
+          limiteTrocaCamisaAté: Date | null;
+        };
+      };
+    };
+  }) {
+    // Importada de outro site: o pagamento foi la, quem mexe e o organizador.
+    this.garantirNaoImportada(inscricao);
+
+    if (inscricao.status === StatusInscricao.CANCELADA || inscricao.status === StatusInscricao.EXPIRADA) {
+      throw new BadRequestException(
+        'Inscrições canceladas ou expiradas não podem ser transferidas.',
+      );
+    }
+
+    if (inscricao.kitEntregueEm) {
+      throw new BadRequestException(
+        'O kit desta inscrição já foi retirado e ela não pode mais ser transferida.',
+      );
+    }
+
+    // O desconto e da pessoa da lista: transferido, iria para quem nao e
+    // funcionario pagando o preco de funcionario.
+    if (inscricao.isFuncionario) {
+      throw new BadRequestException(
+        'Inscrições com desconto de funcionário são pessoais e não podem ser transferidas.',
+      );
+    }
+
+    const evento = inscricao.categoria.modalidade.evento;
+    if (!evento.permiteTransferencia) {
+      throw new BadRequestException(
+        'Este evento não permite transferência de titulares.',
+      );
+    }
+
+    if (
+      evento.camisasBloqueadas ||
+      (evento.limiteTrocaCamisaAté && evento.limiteTrocaCamisaAté < new Date())
+    ) {
+      throw new BadRequestException(
+        'O prazo para transferência de titularidade já foi encerrado, pois os kits deste evento já foram enviados para produção.',
+      );
+    }
+  }
+
+  private async garantirDestinoPodeReceber(
+    inscricao: {
+      id: string;
+      categoria: Parameters<InscricaoService['validarElegibilidadeCategoria']>[0] & {
+        modalidade: { evento: { id: string; dataInicio: Date } };
+      };
+    },
+    pfDestino: {
+      nomeCompleto: string;
+      cpf: string;
+      dataNascimento: Date;
+      genero: string;
+      pcd: boolean;
+    },
+  ) {
+    const evento = inscricao.categoria.modalidade.evento;
     try {
       this.validarElegibilidadeCategoria(
         inscricao.categoria,
         pfDestino,
-        eventoTransf.dataInicio,
+        evento.dataInicio,
       );
     } catch (e) {
       if (e instanceof BadRequestException) {
@@ -1200,9 +1350,9 @@ export class InscricaoService {
 
     const jaInscrito = await this.prisma.inscricao.findFirst({
       where: {
-        id: { not: inscricaoId },
+        id: { not: inscricao.id },
         status: StatusInscricao.CONFIRMADA,
-        categoria: { modalidade: { eventoId: eventoTransf.id } },
+        categoria: { modalidade: { eventoId: evento.id } },
         OR: [
           { atletaCpf: pfDestino.cpf },
           { dependente: { cpf: pfDestino.cpf } },
@@ -1219,24 +1369,6 @@ export class InscricaoService {
         `${pfDestino.nomeCompleto} já possui uma inscrição confirmada neste evento.`,
       );
     }
-
-    return this.prisma.inscricao.update({
-      where: { id: inscricaoId },
-      data: {
-        clienteId: usuarioDestino.cliente.id,
-        numeroPeito: null, // reseta o número de peito para reassociação
-        // Antes ficavam os dados de quem repassou: a conta nova, a lista do
-        // organizador, o check-in e a cronometragem mostravam o nome antigo.
-        dependenteId: null,
-        atletaNome: pfDestino.nomeCompleto,
-        atletaCpf: pfDestino.cpf,
-        atletaDataNascimento: pfDestino.dataNascimento,
-        atletaGenero: pfDestino.genero,
-        atletaPcd: pfDestino.pcd,
-        // A equipe era de quem repassou; o novo atleta nao informou nenhuma.
-        equipe: null,
-      },
-    });
   }
 
   // Garante que o atleta realmente se encaixa nas regras da categoria
@@ -1281,7 +1413,7 @@ export class InscricaoService {
     return Number((base * (percentual / 100)).toFixed(2));
   }
 
-  private async resolverModeloCamisa(
+  async resolverModeloCamisa(
     eventoId: string,
     modeloCamisaId?: string | null,
   ): Promise<string | null> {
@@ -1298,7 +1430,7 @@ export class InscricaoService {
     return modelo.id;
   }
 
-  private async resolverDocumentoDesconto(
+  async resolverDocumentoDesconto(
     evento: EventoDescontoPerfil,
     atleta: { dataNascimento: Date; pcd: boolean },
     nomeAtleta: string,
@@ -1350,7 +1482,7 @@ export class InscricaoService {
     return { url: caminhoLimpo, pcd };
   }
 
-  private validarElegibilidadeCategoria(
+  validarElegibilidadeCategoria(
     categoria: {
       idadeMinima: number | null;
       idadeMaxima: number | null;
@@ -1396,7 +1528,7 @@ export class InscricaoService {
   // Escolhe, entre os lotes do evento com preço definido pra essa modalidade
   // e dentro da própria janela de venda, o mais antigo que ainda tem vaga —
   // isso implementa a "virada automática" quando um lote esgota por quantidade.
-  private async resolverLoteDisponivel(
+  async resolverLoteDisponivel(
     eventoId: string,
     modalidadeId: string,
     ignorar: string[] = [],
@@ -1702,7 +1834,7 @@ export class InscricaoService {
     }
   }
 
-  private async getClienteComPfOuFalhar(usuarioId: string) {
+  async getClienteComPfOuFalhar(usuarioId: string) {
     const cliente = await this.prisma.cliente.findUnique({
       where: { usuarioId },
       include: { pf: true },

@@ -36,7 +36,7 @@ const MARCA_LEMBRETE = 'Lembrete de pagamento enviado: ';
 const INCLUDE = {
   cliente: { include: { pf: true, pj: true, usuario: true } },
   pagamentos: true,
-  pedido: { include: { pagamentos: true } },
+  pedido: { include: { pagamentos: true, comboCompra: true } },
   dependente: true,
   categoria: { include: { modalidade: { include: { evento: true } } } },
 } as const;
@@ -430,8 +430,13 @@ export class ExpiracaoInscricaoService implements OnModuleInit, OnModuleDestroy 
         await this.emailService.enviarLembretePagamento({
           email: primeira.cliente.usuario.email,
           nome: nomeComprador,
-          nomeEvento: evento.nome,
-          atletas: grupo.map((i) => i.atletaNome || nomeComprador),
+          // Combo: varias provas e o mesmo atleta em todas.
+          nomeEvento: [
+            ...new Set(grupo.map((i) => i.categoria.modalidade.evento.nome)),
+          ].join(' + '),
+          atletas: primeira.pedido?.comboCompra
+            ? [primeira.atletaNome || nomeComprador]
+            : grupo.map((i) => i.atletaNome || nomeComprador),
           prazo: prazoPagamento(primeira.dataInscricao),
         });
       } catch (err) {

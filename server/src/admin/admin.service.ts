@@ -21,6 +21,7 @@ import { CriarAdminDto } from './dto/criar-admin.dto';
 
 import { montarSerieDiaria } from '../common/montar-serie-diaria';
 import { tarifaGatewayDoPagamento } from '../common/tarifa-pagamento';
+import { pesoDoItemDeCombo, ratearValor } from '../common/ratear-pagamento';
 
 const ORGANIZADOR_INCLUDE = {
   cliente: {
@@ -152,6 +153,20 @@ export class AdminService {
     return this.prisma.organizador.update({
       where: { id },
       data: { comissaoPercentual },
+      include: ORGANIZADOR_INCLUDE,
+    });
+  }
+
+  /**
+   * Desligar para a venda de todos os combos dele na hora (a compra confere este
+   * campo); o que ja foi vendido continua valendo.
+   */
+  async liberarCombos(id: string, liberado: boolean) {
+    await this.getOrganizadorOuFalhar(id);
+
+    return this.prisma.organizador.update({
+      where: { id },
+      data: { combosLiberados: liberado },
       include: ORGANIZADOR_INCLUDE,
     });
   }
@@ -515,6 +530,23 @@ export class AdminService {
         pedido: {
           select: {
             inscricoes: { take: 1, select: eventoSelect },
+            comboCompra: {
+              select: {
+                itens: {
+                  orderBy: { inscricaoId: 'asc' },
+                  select: {
+                    valor: true,
+                    inscricao: {
+                      select: {
+                        ...eventoSelect,
+                        incluiCamisa: true,
+                        valorCamisa: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
           },
         },
       },
@@ -586,19 +618,32 @@ export class AdminService {
       resumoOrganizador.comissaoPlataforma += comissao;
       resumoOrganizador.taxaGateway += taxa;
 
-      const resumoEvento = resumoOrganizador.eventos.get(evento.id) ?? {
-        eventoId: evento.id,
-        nome: evento.nome,
-        quantidadePagamentos: 0,
-        totalArrecadado: 0,
-        comissaoPlataforma: 0,
-        taxaGateway: 0,
-      };
-      resumoEvento.quantidadePagamentos += 1;
-      resumoEvento.totalArrecadado += valor;
-      resumoEvento.comissaoPlataforma += comissao;
-      resumoEvento.taxaGateway += taxa;
-      resumoOrganizador.eventos.set(evento.id, resumoEvento);
+      // Combo: cada prova fica com a sua parte, como no financeiro do
+      // organizador. O total dele acima conta o pagamento uma vez so.
+      const itensCombo = pagamento.pedido?.comboCompra?.itens;
+      const pesos = itensCombo?.map(pesoDoItemDeCombo) ?? [1];
+      const valores = itensCombo ? ratearValor(valor, pesos) : [valor];
+      const comissoes = itensCombo ? ratearValor(comissao, pesos) : [comissao];
+      const taxas = itensCombo ? ratearValor(taxa, pesos) : [taxa];
+      const eventos = itensCombo?.map(
+        (i) => i.inscricao.categoria.modalidade.evento,
+      ) ?? [evento];
+
+      eventos.forEach((ev, n) => {
+        const resumoEvento = resumoOrganizador.eventos.get(ev.id) ?? {
+          eventoId: ev.id,
+          nome: ev.nome,
+          quantidadePagamentos: 0,
+          totalArrecadado: 0,
+          comissaoPlataforma: 0,
+          taxaGateway: 0,
+        };
+        resumoEvento.quantidadePagamentos += 1;
+        resumoEvento.totalArrecadado += valores[n];
+        resumoEvento.comissaoPlataforma += comissoes[n];
+        resumoEvento.taxaGateway += taxas[n];
+        resumoOrganizador.eventos.set(ev.id, resumoEvento);
+      });
 
       porOrganizador.set(organizador.id, resumoOrganizador);
     }

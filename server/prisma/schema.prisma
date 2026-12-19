@@ -277,11 +277,14 @@ model Organizador {
   asaasAccountId String?  @unique
   asaasWalletId  String?
   asaasApiKey    String?
+  /// O admin libera o modulo de combos organizador a organizador.
+  combosLiberados Boolean @default(false)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   cliente          Cliente           @relation(fields: [clienteId], references: [id])
   eventos          Evento[]
+  combos           Combo[]
   staff            Staff[]
   solicitacoesArte SolicitacaoArte[]
   saques           Saque[]
@@ -395,6 +398,7 @@ model Evento {
   cotacoesCronometragem     CotacaoCronometragem[]
   importacoesAtletas        ImportacaoAtletas[]
   sorteios                  Sorteio[]
+  combosEtapas              ComboEtapa[]
 
   @@index([status, dataInicio])
 }
@@ -482,6 +486,7 @@ model Modalidade {
   evento     Evento                @relation(fields: [eventoId], references: [id])
   categorias Categoria[]
   precos     LoteModalidadePreco[]
+  combosOpcoes ComboOpcaoEtapa[]
 }
 
 model Categoria {
@@ -586,6 +591,7 @@ model Pedido {
   cliente    Cliente     @relation(fields: [clienteId], references: [id])
   inscricoes Inscricao[]
   pagamentos Pagamento[]
+  comboCompra ComboCompra?
 
   @@index([clienteId])
 }
@@ -661,6 +667,7 @@ model Inscricao {
   funcionario     FuncionarioEmpresa?
   importacao      ImportacaoAtletas? @relation(fields: [importacaoId], references: [id])
   sorteiosGanhos  SorteioGanhador[]
+  comboItem       ComboCompraItem?
 
   @@index([status])
   @@index([pedidoId])
@@ -1130,4 +1137,158 @@ model SorteioGanhador {
 
   @@unique([sorteioId, inscricaoId])
   @@index([inscricaoId])
+}
+
+// ---------------------------------------------------------------------------
+// Combo de inscricoes: varias provas do mesmo organizador num pagamento so
+// ---------------------------------------------------------------------------
+
+// Nasce inativo. So vende com Organizador.combosLiberados e todas as etapas com
+// vendas abertas (ver src/combo/combo-regras.ts).
+model Combo {
+  id                      String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizadorId           String   @db.Uuid
+  nome                    String
+  descricao               String?
+  ativo                   Boolean  @default(false)
+  /// Desconto do idoso e do PCD configurado uma vez, sobre o combo inteiro, em
+  /// vez de ler de cada evento: assim nunca vale numa etapa e na outra nao.
+  aplicaDescontoIdoso     Boolean  @default(false)
+  percentualDescontoIdoso Decimal? @db.Decimal(5, 2)
+  aplicaDescontoPcd       Boolean  @default(false)
+  percentualDescontoPcd   Decimal? @db.Decimal(5, 2)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  organizador Organizador   @relation(fields: [organizadorId], references: [id], onDelete: Cascade)
+  etapas      ComboEtapa[]
+  opcoes      ComboOpcao[]
+  lotes       ComboLote[]
+  compras     ComboCompra[]
+
+  @@index([organizadorId])
+}
+
+// Evento que faz parte do combo. Apagar o evento e barrado de proposito: um
+// combo de 3 provas viraria de 2 cobrando o preco de 3.
+model ComboEtapa {
+  id       String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  comboId  String @db.Uuid
+  eventoId String @db.Uuid
+  ordem    Int    @default(0)
+
+  combo  Combo             @relation(fields: [comboId], references: [id], onDelete: Cascade)
+  evento Evento            @relation(fields: [eventoId], references: [id], onDelete: Restrict)
+  opcoes ComboOpcaoEtapa[]
+  precos ComboLotePreco[]
+
+  @@unique([comboId, eventoId])
+  @@index([eventoId])
+}
+
+// O que o atleta escolhe: "Curta", "Media"...
+model ComboOpcao {
+  id         String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  comboId    String  @db.Uuid
+  nome       String
+  ordem      Int     @default(0)
+  ativo      Boolean @default(true)
+  /// Limite de combos desta opcao. Nulo = so o limite de vagas das etapas.
+  quantidade Int?
+
+  combo   Combo             @relation(fields: [comboId], references: [id], onDelete: Cascade)
+  etapas  ComboOpcaoEtapa[]
+  precos  ComboLotePreco[]
+  compras ComboCompra[]
+
+  @@index([comboId])
+}
+
+// Distancia (modalidade) de cada etapa dentro da opcao. Modalidade apagada leva
+// a linha junto e a opcao, incompleta, para de vender.
+model ComboOpcaoEtapa {
+  id           String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  opcaoId      String @db.Uuid
+  etapaId      String @db.Uuid
+  modalidadeId String @db.Uuid
+
+  opcao      ComboOpcao @relation(fields: [opcaoId], references: [id], onDelete: Cascade)
+  etapa      ComboEtapa @relation(fields: [etapaId], references: [id], onDelete: Cascade)
+  modalidade Modalidade @relation(fields: [modalidadeId], references: [id], onDelete: Cascade)
+
+  @@unique([opcaoId, etapaId])
+  @@index([modalidadeId])
+}
+
+model ComboLote {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  comboId     String   @db.Uuid
+  nome        String
+  quantidade  Int?
+  inicioVenda DateTime
+  fimVenda    DateTime
+  createdAt   DateTime @default(now())
+
+  combo   Combo            @relation(fields: [comboId], references: [id], onDelete: Cascade)
+  precos  ComboLotePreco[]
+  compras ComboCompra[]
+
+  @@index([comboId])
+}
+
+// Preco de cada prova dentro do combo, sem a taxa do site. O preco do combo e a
+// soma das provas, e o financeiro de cada evento usa a parte dele.
+model ComboLotePreco {
+  loteId  String  @db.Uuid
+  opcaoId String  @db.Uuid
+  etapaId String  @db.Uuid
+  valor   Decimal @db.Decimal(10, 2)
+
+  lote  ComboLote  @relation(fields: [loteId], references: [id], onDelete: Cascade)
+  opcao ComboOpcao @relation(fields: [opcaoId], references: [id], onDelete: Cascade)
+  etapa ComboEtapa @relation(fields: [etapaId], references: [id], onDelete: Cascade)
+
+  @@id([loteId, opcaoId, etapaId])
+}
+
+// Marca o Pedido como combo e guarda o preco da hora da compra: mudar o combo
+// depois nao muda o que o atleta paga nem o relatorio.
+model ComboCompra {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  pedidoId           String   @unique @db.Uuid
+  comboId            String   @db.Uuid
+  opcaoId            String   @db.Uuid
+  loteId             String   @db.Uuid
+  comboNome          String
+  opcaoNome          String
+  loteNome           String
+  valorTabela        Decimal  @db.Decimal(10, 2)
+  percentualDesconto Decimal  @default(0) @db.Decimal(5, 2)
+  /// Com o desconto de idoso/PCD; sem camisa opcional e sem a taxa do site.
+  valor              Decimal  @db.Decimal(10, 2)
+  createdAt          DateTime @default(now())
+
+  pedido Pedido            @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  combo  Combo             @relation(fields: [comboId], references: [id], onDelete: Restrict)
+  opcao  ComboOpcao        @relation(fields: [opcaoId], references: [id], onDelete: Restrict)
+  lote   ComboLote         @relation(fields: [loteId], references: [id], onDelete: Restrict)
+  itens  ComboCompraItem[]
+
+  @@index([comboId])
+  @@index([opcaoId])
+  @@index([loteId])
+}
+
+// Uma linha por inscricao gerada, com a parte do valor que cabe a cada etapa.
+// A soma dos itens e sempre ComboCompra.valor.
+model ComboCompraItem {
+  id          String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  compraId    String  @db.Uuid
+  inscricaoId String  @unique @db.Uuid
+  valor       Decimal @db.Decimal(10, 2)
+
+  compra    ComboCompra @relation(fields: [compraId], references: [id], onDelete: Cascade)
+  inscricao Inscricao   @relation(fields: [inscricaoId], references: [id], onDelete: Cascade)
+
+  @@index([compraId])
 }

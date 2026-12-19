@@ -59,7 +59,11 @@ const erroTransferencia = ref('')
 const sucessoTransferencia = ref('')
 
 const modalidadesDisponiveis = computed(() => {
-  return props.inscricao?.categoria.modalidade.evento.modalidades || []
+  const todas = props.inscricao?.categoria.modalidade.evento.modalidades || []
+  // Combo não mistura distâncias: só a categoria pode mudar.
+  return props.inscricao?.comboItem
+    ? todas.filter((m) => m.id === props.inscricao?.categoria.modalidade.id)
+    : todas
 })
 
 const config = useRuntimeConfig()
@@ -504,7 +508,9 @@ async function submeterTransferencia() {
               <div class="pt-2 border-t border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div>
                   <p class="text-xs font-bold text-slate-800">Passar vaga para outro atleta (Troca de Titularidade)</p>
-                  <p class="text-xs text-slate-500">Inscrições pagas não aceitam cancelamento, mas você pode transferi-la para o e-mail de outro atleta cadastrado na plataforma.</p>
+                  <p class="text-xs text-slate-500">{{ inscricao.comboItem
+                    ? 'Esta inscrição faz parte de um combo, que só pode ser transferido inteiro, com todas as provas, para o mesmo atleta.'
+                    : 'Inscrições pagas não aceitam cancelamento, mas você pode transferi-la para o e-mail de outro atleta cadastrado na plataforma.' }}</p>
                 </div>
                 <button
                   type="button"

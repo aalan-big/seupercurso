@@ -17,6 +17,7 @@ import {
   NivelAuditLog,
 } from '../generated/prisma/enums';
 import { calcularValoresInscricao } from '../common/calcular-valor-inscricao';
+import { pesoDoItemDeCombo } from '../common/ratear-pagamento';
 import { CreatePagamentoDto } from './dto/create-pagamento.dto';
 import { EmailService } from '../email/email.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
@@ -168,6 +169,24 @@ export class PagamentoService {
       throw new BadRequestException('Informe a inscrição ou o pedido para pagamento.');
     }
 
+    // Combo e pago inteiro: "Meus eventos" manda a inscricao de uma etapa, e
+    // cobrar so ela sairia pelo preco avulso e confirmaria uma prova so.
+    const combo = await this.prisma.comboCompra.findFirst({
+      where: dto.pedidoId
+        ? { pedidoId: dto.pedidoId }
+        : { itens: { some: { inscricaoId: dto.inscricaoId } } },
+      include: {
+        itens: {
+          include: {
+            inscricao: { select: { incluiCamisa: true, valorCamisa: true } },
+          },
+        },
+      },
+    });
+    if (combo) {
+      dto = { ...dto, pedidoId: combo.pedidoId, inscricaoId: undefined };
+    }
+
     const inscricoes = await this.prisma.inscricao.findMany({
       where: dto.pedidoId
         ? { pedidoId: dto.pedidoId, clienteId }
@@ -194,8 +213,28 @@ export class PagamentoService {
       );
     }
 
+    if (
+      combo &&
+      (inscricoes.length !== combo.itens.length ||
+        inscricoes.some((i) => i.status !== StatusInscricao.PENDENTE_PAGAMENTO))
+    ) {
+      throw new BadRequestException(
+        'Uma das provas deste combo foi alterada e ele não pode mais ser pago. Fale com o organizador ou faça uma nova inscrição.',
+      );
+    }
+
     const primeiraInscricao = inscricoes[0];
-    const evento = primeiraInscricao.categoria.modalidade.evento;
+    const eventos = inscricoes.map((i) => i.categoria.modalidade.evento);
+    const evento = combo
+      ? {
+          ...eventos[0],
+          // As etapas sao do mesmo organizador e nascem com a mesma regra; se
+          // ele mudou uma depois da compra, vale o que todas aceitam.
+          aceitaPix: eventos.every((e) => e.aceitaPix),
+          aceitaCartao: eventos.every((e) => e.aceitaCartao),
+          comissaoPagaPeloAtleta: eventos.every((e) => e.comissaoPagaPeloAtleta),
+        }
+      : eventos[0];
 
     // PIX num evento que so aceita cartao ainda pode ser a cobranca so da taxa
     // do site (ver naContaDaPlataforma); essa checagem fica para depois da conta.
@@ -277,7 +316,14 @@ export class PagamentoService {
     // Base da comissao: o valor pago, ou o preco antes do cupom no cupom de 100% (ver calcularValoresInscricao).
     // Sem cupom e igual ao valorBaseTotal.
     let baseComissaoTotal = 0;
-    for (const inscricao of inscricoes) {
+    if (combo) {
+      // Preco gravado na compra, e nao o do lote de cada prova.
+      valorBaseTotal = Number(
+        combo.itens.reduce((soma, i) => soma + pesoDoItemDeCombo(i), 0).toFixed(2),
+      );
+      baseComissaoTotal = valorBaseTotal;
+    }
+    for (const inscricao of combo ? [] : inscricoes) {
       // Servidor publico com isencao entrou no pedido com valor zero. Sem isso
       // o pedido misto (servidor + pagante) cobrava o servidor tambem, e o
       // Mercado Pago recebia mais do que o site mostrou.
@@ -409,7 +455,11 @@ export class PagamentoService {
     };
 
     const referenciaExterna = dto.pedidoId ?? primeiraInscricao.id;
-    const descricao = `Inscrição — ${evento.nome}`.slice(0, 250);
+    const descricao = (
+      combo
+        ? `${combo.comboNome} (${combo.opcaoNome}) — ${eventos.map((e) => e.nome).join(' + ')}`
+        : `Inscrição — ${evento.nome}`
+    ).slice(0, 250);
 
     const expiraEm =
       dto.metodo === MetodoPagamento.PIX
@@ -885,29 +935,52 @@ export class PagamentoService {
 
       const valorTotal = Number(pagamento.valor);
 
-      await this.emailService.enviarConfirmacaoInscricaoBatch({
-        emailComprador: comprador.usuario.email,
-        nomeComprador,
-        nomeEvento: evento.nome,
-        dataEvento: new Date(evento.dataInicio).toLocaleDateString('pt-BR'),
-        localEvento: evento.local,
-        cidadeEstado: `${evento.cidade}/${evento.estado}`,
-        valorTotal: valorTotal.toFixed(2),
-        atletas: inscricoes.map((insc) => ({
-          inscricaoId: insc.id,
-          nomeAtleta:
-            insc.dependente?.nomeCompleto ||
-            insc.atletaNome ||
-            comprador.pf?.nomeCompleto ||
-            'Atleta Esportivo',
-          cpfAtleta: insc.dependente?.cpf || insc.atletaCpf || comprador.pf?.cpf || null,
-          modalidade: insc.categoria.modalidade.nome,
-          categoria: insc.categoria.nome,
-          tamanhoCamisa: insc.tamanhoCamisa,
-          numeroPeito: insc.numeroPeito,
-          valor: valorTotal.toFixed(2),
-        })),
-      });
+      // Um comprovante por prova: o e-mail traz data, local e QR Code de um
+      // evento so. Pedido comum tem um evento e sai um e-mail, como sempre.
+      const porEvento = new Map<string, typeof inscricoes>();
+      for (const insc of inscricoes) {
+        const id = insc.categoria.modalidade.eventoId;
+        porEvento.set(id, [...(porEvento.get(id) ?? []), insc]);
+      }
+      const totalTexto =
+        porEvento.size > 1
+          ? `${valorTotal.toFixed(2)} (total das ${porEvento.size} provas)`
+          : valorTotal.toFixed(2);
+
+      for (const doEvento of porEvento.values()) {
+        const prova = doEvento[0].categoria.modalidade.evento;
+        try {
+          await this.emailService.enviarConfirmacaoInscricaoBatch({
+            emailComprador: comprador.usuario.email,
+            nomeComprador,
+            nomeEvento: prova.nome,
+            dataEvento: new Date(prova.dataInicio).toLocaleDateString('pt-BR'),
+            localEvento: prova.local,
+            cidadeEstado: `${prova.cidade}/${prova.estado}`,
+            valorTotal: totalTexto,
+            atletas: doEvento.map((insc) => ({
+              inscricaoId: insc.id,
+              nomeAtleta:
+                insc.dependente?.nomeCompleto ||
+                insc.atletaNome ||
+                comprador.pf?.nomeCompleto ||
+                'Atleta Esportivo',
+              cpfAtleta:
+                insc.dependente?.cpf || insc.atletaCpf || comprador.pf?.cpf || null,
+              modalidade: insc.categoria.modalidade.nome,
+              categoria: insc.categoria.nome,
+              tamanhoCamisa: insc.tamanhoCamisa,
+              numeroPeito: insc.numeroPeito,
+              valor: valorTotal.toFixed(2),
+            })),
+          });
+        } catch (err) {
+          // O e-mail de uma prova nao pode segurar o da outra.
+          this.logger.error(
+            `Falha no comprovante de "${prova.nome}" do pagamento ${pagamentoId}: ${err}`,
+          );
+        }
+      }
 
       const comissaoPercentual = Number(evento.organizador?.comissaoPercentual ?? 10);
       // Na cobranca so da taxa o valor total ja e a comissao (mais a tarifa).

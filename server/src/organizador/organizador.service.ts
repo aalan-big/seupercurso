@@ -22,6 +22,7 @@ import {
   StatusSolicitacaoDocumento,
 } from '../generated/prisma/enums';
 import { montarSerieDiaria } from '../common/montar-serie-diaria';
+import { pesoDoItemDeCombo, ratearValor } from '../common/ratear-pagamento';
 import { montarEstatisticasEvento } from './estatisticas-evento';
 import { validarMolduraEuVou } from './moldura-eu-vou';
 import { MercadoPagoOAuthService } from '../pagamento/mercadopago/mercadopago-oauth.service';
@@ -263,6 +264,23 @@ export class OrganizadorService {
         pedido: {
           select: {
             inscricoes: { take: 1, select: eventoSelect },
+            comboCompra: {
+              select: {
+                itens: {
+                  orderBy: { inscricaoId: 'asc' },
+                  select: {
+                    valor: true,
+                    inscricao: {
+                      select: {
+                        ...eventoSelect,
+                        incluiCamisa: true,
+                        valorCamisa: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
           },
         },
       },
@@ -290,21 +308,42 @@ export class OrganizadorService {
       comissaoPlataforma += comissao;
       totalTaxaGateway += taxa;
 
-      const evento = (pagamento.inscricao as any)?.categoria?.modalidade?.evento || (pagamento as any).pedido?.inscricoes?.[0]?.categoria?.modalidade?.evento;
-      if (!evento) continue;
-      const atual = porEvento.get(evento.id) ?? {
-        eventoId: evento.id,
-        nome: evento.nome,
-        quantidadePagamentos: 0,
-        totalArrecadado: 0,
-        comissaoPlataforma: 0,
-        taxaGateway: 0,
-      };
-      atual.quantidadePagamentos += 1;
-      atual.totalArrecadado += valor;
-      atual.comissaoPlataforma += comissao;
-      atual.taxaGateway += taxa;
-      porEvento.set(evento.id, atual);
+      // Combo: um pagamento de varias provas, cada uma fica com a sua parte. Os
+      // totais acima ja contaram o pagamento uma vez so.
+      const itensCombo = pagamento.pedido?.comboCompra?.itens;
+      const partes = itensCombo
+        ? this.dividirEntreEtapas({ valor, taxa, comissao }, itensCombo).map(
+            (parte, i) => ({
+              ...parte,
+              evento: itensCombo[i].inscricao.categoria.modalidade.evento,
+            }),
+          )
+        : [
+            {
+              valor,
+              taxa,
+              comissao,
+              evento: (pagamento.inscricao ?? pagamento.pedido?.inscricoes?.[0])
+                ?.categoria?.modalidade?.evento,
+            },
+          ];
+
+      for (const { evento, ...parte } of partes) {
+        if (!evento) continue;
+        const atual = porEvento.get(evento.id) ?? {
+          eventoId: evento.id,
+          nome: evento.nome,
+          quantidadePagamentos: 0,
+          totalArrecadado: 0,
+          comissaoPlataforma: 0,
+          taxaGateway: 0,
+        };
+        atual.quantidadePagamentos += 1;
+        atual.totalArrecadado += parte.valor;
+        atual.comissaoPlataforma += parte.comissao;
+        atual.taxaGateway += parte.taxa;
+        porEvento.set(evento.id, atual);
+      }
     }
 
     // Repasse real: bruto menos a tarifa do gateway e menos a comissao.
@@ -366,10 +405,54 @@ export class OrganizadorService {
     return { valor, taxa, comissao, liquido: valor - taxa - comissao };
   }
 
+  /** Parte de cada etapa num pagamento de combo, na ordem dos itens. */
+  private dividirEntreEtapas(
+    v: { valor: number; taxa: number; comissao: number },
+    itens: Parameters<typeof pesoDoItemDeCombo>[0][],
+  ) {
+    const pesos = itens.map(pesoDoItemDeCombo);
+    const valores = ratearValor(v.valor, pesos);
+    const taxas = ratearValor(v.taxa, pesos);
+    const comissoes = ratearValor(v.comissao, pesos);
+    return itens.map((_, i) => ({
+      valor: valores[i],
+      taxa: taxas[i],
+      comissao: comissoes[i],
+    }));
+  }
+
+  /**
+   * Quanto esta inscricao pesa no valor do pedido, para separar a venda por
+   * distancia. O pedido guarda so o total: com um atleta a conta e exata, com
+   * varios e proporcional ao preco atual do lote de cada um.
+   */
+  private pesoNoPedido(i: {
+    isServidorPublico: boolean;
+    isGratuitoEvento: boolean;
+    percentualFuncionario: unknown;
+    incluiCamisa: boolean;
+    valorCamisa: unknown;
+    cupom: { percentualDesconto: unknown } | null;
+    lote: { precos: Array<{ modalidadeId: string; valor: unknown }> };
+    categoria: { modalidade: { id: string } };
+  }): number {
+    if (i.isServidorPublico || i.isGratuitoEvento) return 0;
+    const preco = Number(
+      i.lote.precos.find((p) => p.modalidadeId === i.categoria.modalidade.id)
+        ?.valor ?? 0,
+    );
+    const desconto = Number(
+      i.percentualFuncionario ?? i.cupom?.percentualDesconto ?? 0,
+    );
+    const camisa = i.incluiCamisa ? Number(i.valorCamisa ?? 0) : 0;
+    return preco * (1 - desconto / 100) + camisa;
+  }
+
   /**
    * Relatorio financeiro de um evento para imprimir: resumo, totais por forma
    * de pagamento, inscricoes por modalidade e a lista de pagamentos. Um pedido
-   * conta para o evento da primeira inscricao, como na tabela do financeiro.
+   * conta para o evento da primeira inscricao, como na tabela do financeiro;
+   * o de combo entra em cada etapa com a parte dela.
    */
   async obterRelatorioFinanceiroEvento(usuarioId: string, eventoId: string) {
     const organizador = await this.getOrganizadorOuFalhar(usuarioId);
@@ -384,12 +467,19 @@ export class OrganizadorService {
       categoria: {
         select: {
           nome: true,
-          modalidade: { select: { nome: true, eventoId: true } },
+          modalidade: { select: { id: true, nome: true, eventoId: true } },
         },
       },
+      incluiCamisa: true,
+      valorCamisa: true,
+      isServidorPublico: true,
+      isGratuitoEvento: true,
+      percentualFuncionario: true,
+      cupom: { select: { percentualDesconto: true } },
+      lote: { select: { precos: { select: { modalidadeId: true, valor: true } } } },
     } as const;
 
-    const [pagamentos, inscricoes, donoConta] = await Promise.all([
+    const [pagamentos, inscricoes, donoConta, modalidades] = await Promise.all([
       this.prisma.pagamento.findMany({
         where: {
           status: StatusPagamento.APROVADO,
@@ -417,6 +507,16 @@ export class OrganizadorService {
                 orderBy: { dataInscricao: 'asc' },
                 select: inscricaoSelect,
               },
+              comboCompra: {
+                select: {
+                  comboNome: true,
+                  opcaoNome: true,
+                  itens: {
+                    orderBy: { inscricaoId: 'asc' },
+                    select: { valor: true, inscricao: { select: inscricaoSelect } },
+                  },
+                },
+              },
             },
           },
         },
@@ -425,7 +525,8 @@ export class OrganizadorService {
         where: { status: StatusInscricao.CONFIRMADA, ...doEvento },
         select: {
           importacaoId: true,
-          categoria: { select: { modalidade: { select: { nome: true } } } },
+          comboItem: { select: { id: true } },
+          categoria: { select: { modalidade: { select: { id: true, nome: true } } } },
         },
       }),
       this.prisma.cliente.findUnique({
@@ -433,6 +534,31 @@ export class OrganizadorService {
         select: {
           pf: { select: { nomeCompleto: true } },
           pj: { select: { razaoSocial: true, nomeFantasia: true } },
+        },
+      }),
+      this.prisma.modalidade.findMany({
+        where: { eventoId },
+        orderBy: { createdAt: 'asc' },
+        select: {
+          id: true,
+          nome: true,
+          ativo: true,
+          capacidade: true,
+          categorias: {
+            select: {
+              _count: {
+                select: {
+                  inscricoes: {
+                    where: {
+                      status: {
+                        notIn: [StatusInscricao.CANCELADA, StatusInscricao.EXPIRADA],
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
         },
       }),
     ]);
@@ -458,18 +584,57 @@ export class OrganizadorService {
       atletas: string[];
       modalidades: string[];
       metodo: string;
+      /** Nome do combo quando o valor e so a parte desta etapa. */
+      combo: string | null;
       valor: number;
       taxaGateway: number;
       comissaoPlataforma: number;
       repasse: number;
     }> = [];
 
+    // Todas as distancias entram, para a que nao vendeu nada aparecer com zero.
+    const vendas = new Map(
+      modalidades.map((m) => [
+        m.id,
+        {
+          modalidade: m.nome,
+          ativa: m.ativo,
+          avulsas: { quantidade: 0, valor: 0, repasse: 0 },
+          combos: { quantidade: 0, valor: 0, repasse: 0 },
+          importadas: 0,
+          // Nulo = sem limite proprio (pode haver limite no evento ou no lote).
+          vagasRestantes:
+            m.capacidade === null
+              ? null
+              : Math.max(
+                  0,
+                  m.capacidade -
+                    m.categorias.reduce((n, c) => n + c._count.inscricoes, 0),
+                ),
+        },
+      ]),
+    );
+
     for (const p of pagamentos) {
-      const inscricoesDoPagamento = p.inscricao ? [p.inscricao] : (p.pedido?.inscricoes ?? []);
+      const compra = p.pedido?.comboCompra ?? null;
+      const itemDaEtapa =
+        compra?.itens.findIndex(
+          (i) => i.inscricao.categoria.modalidade.eventoId === eventoId,
+        ) ?? -1;
+      const inscricoesDoPagamento =
+        compra && itemDaEtapa >= 0
+          ? [compra.itens[itemDaEtapa].inscricao]
+          : p.inscricao
+            ? [p.inscricao]
+            : (p.pedido?.inscricoes ?? []);
       // Mesma atribuicao da tabela: o pedido e do evento da primeira inscricao.
       if (inscricoesDoPagamento[0]?.categoria.modalidade.eventoId !== eventoId) continue;
 
-      const v = this.valoresDoPagamento(p, percentual);
+      let v = this.valoresDoPagamento(p, percentual);
+      if (compra) {
+        const parte = this.dividirEntreEtapas(v, compra.itens)[itemDaEtapa];
+        v = { ...parte, liquido: parte.valor - parte.taxa - parte.comissao };
+      }
       resumo.quantidadePagamentos += 1;
       resumo.totalArrecadado += v.valor;
       resumo.taxaGateway += v.taxa;
@@ -485,6 +650,18 @@ export class OrganizadorService {
       const doEventoNoPagamento = inscricoesDoPagamento.filter(
         (i) => i.categoria.modalidade.eventoId === eventoId,
       );
+      const pesos = doEventoNoPagamento.map((i) =>
+        compra || doEventoNoPagamento.length === 1 ? 1 : this.pesoNoPedido(i),
+      );
+      const valores = ratearValor(v.valor, pesos);
+      const repasses = ratearValor(v.liquido, pesos);
+      doEventoNoPagamento.forEach((i, n) => {
+        const linha = vendas.get(i.categoria.modalidade.id);
+        if (!linha) return;
+        const origem = compra ? linha.combos : linha.avulsas;
+        origem.valor += valores[n];
+        origem.repasse += repasses[n];
+      });
       linhas.push({
         id: p.id,
         data: p.dataPagamento ?? p.createdAt,
@@ -495,6 +672,7 @@ export class OrganizadorService {
         atletas: doEventoNoPagamento.map(nomeAtleta),
         modalidades: [...new Set(doEventoNoPagamento.map((i) => `${i.categoria.modalidade.nome} · ${i.categoria.nome}`))],
         metodo: p.metodo,
+        combo: compra ? `${compra.comboNome} · ${compra.opcaoNome}` : null,
         valor: v.valor,
         taxaGateway: v.taxa,
         comissaoPlataforma: v.comissao,
@@ -509,6 +687,12 @@ export class OrganizadorService {
       atual.confirmadas += 1;
       if (i.importacaoId) atual.importadas += 1;
       porModalidade.set(nome, atual);
+
+      const linha = vendas.get(i.categoria.modalidade.id);
+      if (!linha) continue;
+      if (i.importacaoId) linha.importadas += 1;
+      else if (i.comboItem) linha.combos.quantidade += 1;
+      else linha.avulsas.quantidade += 1;
     }
 
     const r2 = (n: number) => Number(n.toFixed(2));
@@ -542,6 +726,19 @@ export class OrganizadorService {
         repasse: r2(f.repasse),
       })),
       porModalidade: [...porModalidade.values()].sort((a, b) => a.modalidade.localeCompare(b.modalidade)),
+      vendasPorDistancia: [...vendas.values()]
+        // Distancia desligada e sem venda nenhuma so polui o relatorio.
+        .filter(
+          (l) =>
+            l.ativa ||
+            l.avulsas.quantidade + l.combos.quantidade + l.importadas > 0 ||
+            l.avulsas.valor + l.combos.valor > 0,
+        )
+        .map(({ ativa: _ativa, ...l }) => ({
+          ...l,
+          avulsas: { ...l.avulsas, valor: r2(l.avulsas.valor), repasse: r2(l.avulsas.repasse) },
+          combos: { ...l.combos, valor: r2(l.combos.valor), repasse: r2(l.combos.repasse) },
+        })),
       pagamentos: linhas.map((l) => ({
         ...l,
         valor: r2(l.valor),
@@ -1404,6 +1601,33 @@ export class OrganizadorService {
         modeloCamisa: true,
         pagamentos: { orderBy: { createdAt: 'desc' } },
         importacao: { select: { siteOrigem: true } },
+        comboItem: {
+          select: {
+            compra: {
+              select: {
+                comboNome: true,
+                opcaoNome: true,
+                itens: {
+                  select: {
+                    inscricao: {
+                      select: {
+                        id: true,
+                        status: true,
+                        categoria: {
+                          select: {
+                            modalidade: {
+                              select: { evento: { select: { nome: true } } },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
       },
       orderBy: { dataInscricao: 'desc' },
     });
@@ -1430,6 +1654,8 @@ export class OrganizadorService {
       modeloCamisaId?: string;
       categoriaId?: string;
       status?: StatusInscricao;
+      /** Combo: mudar o status so desta prova (false) ou de todas (true). */
+      todasDoCombo?: boolean;
     },
   ) {
     const organizador = await this.getOrganizadorAprovadoOuFalhar(usuarioId);
@@ -1442,6 +1668,7 @@ export class OrganizadorService {
         },
         dependente: { select: { cpf: true, nomeCompleto: true } },
         cliente: { select: { pf: { select: { cpf: true, nomeCompleto: true } } } },
+        comboItem: { select: { compraId: true } },
       },
     });
 
@@ -1490,7 +1717,16 @@ export class OrganizadorService {
       await this.garantirAtletaNaoConfirmado(inscricao, eventoId);
     }
 
-    const res = await this.prisma.inscricao.update({
+    const outrasDoCombo = mudouStatus
+      ? await this.outrasDoComboParaStatus(
+          inscricao,
+          inscricaoId,
+          dto.status!,
+          dto.todasDoCombo,
+        )
+      : [];
+
+    const atualizarEsta = this.prisma.inscricao.update({
       where: { id: inscricaoId },
       data: {
         ...(dto.numeroPeito !== undefined ? { numeroPeito: dto.numeroPeito } : {}),
@@ -1512,6 +1748,17 @@ export class OrganizadorService {
         modeloCamisa: true,
       },
     });
+    const res = outrasDoCombo.length
+      ? (
+          await this.prisma.$transaction([
+            atualizarEsta,
+            this.prisma.inscricao.updateMany({
+              where: { id: { in: outrasDoCombo } },
+              data: { status: dto.status },
+            }),
+          ])
+        )[0]
+      : await atualizarEsta;
 
     if (mudouStatus) {
       const atleta =
@@ -1530,6 +1777,7 @@ export class OrganizadorService {
           numeroPeito: inscricao.numeroPeito,
           statusAnterior: inscricao.status,
           statusNovo: dto.status,
+          ...(outrasDoCombo.length ? { outrasDoCombo } : {}),
         },
         usuarioId,
       });
@@ -1540,6 +1788,57 @@ export class OrganizadorService {
     }
 
     return res;
+  }
+
+  /**
+   * Mudar o status de uma etapa do combo: o organizador precisa dizer se vale so
+   * para ela ou para todas. Confirmar e sempre em todas, porque o pagamento e um
+   * so; cancelar uma depois de pago e com ele.
+   */
+  private async outrasDoComboParaStatus(
+    inscricao: { comboItem?: { compraId: string } | null },
+    inscricaoId: string,
+    status: StatusInscricao,
+    todas?: boolean,
+  ): Promise<string[]> {
+    if (!inscricao.comboItem) return [];
+    const outras = await this.prisma.inscricao.findMany({
+      where: {
+        id: { not: inscricaoId },
+        status: { not: status },
+        comboItem: { compraId: inscricao.comboItem.compraId },
+      },
+      include: {
+        dependente: { select: { cpf: true } },
+        cliente: { select: { pf: { select: { cpf: true } } } },
+        categoria: { select: { modalidade: { select: { eventoId: true } } } },
+      },
+    });
+    if (outras.length === 0) return [];
+
+    if (todas === undefined) {
+      throw new BadRequestException(
+        'Esta inscrição faz parte de um combo. Escolha se a mudança vale só para esta prova ou para todas.',
+      );
+    }
+    if (!todas) {
+      // Uma prova pendente ao lado de outra ja resolvida nunca mais seria paga.
+      if (outras.some((o) => o.status === StatusInscricao.PENDENTE_PAGAMENTO)) {
+        throw new BadRequestException(
+          'Este combo ainda não foi pago. Mude todas as provas juntas.',
+        );
+      }
+      return [];
+    }
+    if (status === StatusInscricao.CONFIRMADA) {
+      for (const o of outras) {
+        await this.garantirAtletaNaoConfirmado(
+          o,
+          o.categoria.modalidade.eventoId,
+        );
+      }
+    }
+    return outras.map((o) => o.id);
   }
 
   /**
@@ -1748,6 +2047,10 @@ export class OrganizadorService {
       { header: 'Status', key: 'status', width: 18 },
       { header: 'Desconto idoso/PCD', key: 'descontoIdoso', width: 28 },
       { header: 'Data da inscricao', key: 'dataInscricao', width: 20 },
+      // So aparece para quem vende combo; as outras planilhas nao mudam.
+      ...(inscritos.some((i) => i.comboItem)
+        ? [{ header: 'Combo', key: 'combo', width: 26 }]
+        : []),
     ];
 
     const documentoIdosoLabel: Record<string, string> = {
@@ -1822,6 +2125,9 @@ export class OrganizadorService {
           hour: '2-digit',
           minute: '2-digit',
         }),
+        combo: inscricao.comboItem
+          ? `${inscricao.comboItem.compra.comboNome} · ${inscricao.comboItem.compra.opcaoNome}`
+          : '',
       });
 
       // Trava a coluna do CPF como texto — mesmo sem pontuação, o Excel nunca

@@ -67,6 +67,7 @@ describe('PagamentoService', () => {
         updateMany: jest.fn(),
       },
       pedido: { findUnique: jest.fn().mockResolvedValue(null) },
+      comboCompra: { findFirst: jest.fn().mockResolvedValue(null) },
       loteModalidadePreco: { findUnique: jest.fn().mockResolvedValue({ id: 'preco-1', valor: '60' }) },
       $transaction: jest.fn(),
     };
@@ -231,6 +232,120 @@ describe('PagamentoService', () => {
         BadRequestException,
       );
       expect(gateway.gerarCobrancaPix).not.toHaveBeenCalled();
+    });
+
+    describe('combo', () => {
+      const etapa = (id: string, eventoId: string, evento = {}, extra = {}) => ({
+        ...inscricaoPadrao,
+        id,
+        pedidoId: 'pedido-combo',
+        ...extra,
+        categoria: {
+          ...inscricaoPadrao.categoria,
+          modalidade: {
+            ...inscricaoPadrao.categoria.modalidade,
+            eventoId,
+            evento: {
+              ...inscricaoPadrao.categoria.modalidade.evento,
+              nome: eventoId,
+              aceitaPix: true,
+              aceitaCartao: true,
+              comissaoPagaPeloAtleta: true,
+              ...evento,
+            },
+          },
+        },
+      });
+      const item = (extra = {}) => ({
+        valor: '110',
+        inscricao: { incluiCamisa: false, valorCamisa: null, ...extra },
+      });
+
+      beforeEach(() => {
+        prisma.comboCompra.findFirst.mockResolvedValue({
+          pedidoId: 'pedido-combo',
+          comboNome: 'Garapa',
+          opcaoNome: 'Curta',
+          itens: [item(), item()],
+        });
+        prisma.inscricao.findMany.mockResolvedValue([etapa('i1', 'oros'), etapa('i2', 'iguatu')]);
+      });
+
+      it('pagar por uma etapa cobra o combo inteiro, pelo preco do combo', async () => {
+        await service.create(usuarioId, { inscricaoId: 'i1', metodo: 'PIX' as const });
+
+        // 220 + 10% de taxa = 242; com a tarifa do PIX, 244,42. Nunca os 60 do lote.
+        expect(gateway.gerarCobrancaPix).toHaveBeenCalledWith(
+          expect.objectContaining({
+            valor: 244.42,
+            comissaoPlataforma: 22,
+            referenciaExterna: 'pedido-combo',
+          }),
+        );
+        expect(prisma.pagamento.create.mock.calls[0][0].data).toMatchObject({
+          pedidoId: 'pedido-combo',
+          inscricaoId: null,
+        });
+        expect(prisma.loteModalidadePreco.findUnique).not.toHaveBeenCalled();
+      });
+
+      it('soma a camisa opcional gravada na etapa', async () => {
+        prisma.comboCompra.findFirst.mockResolvedValue({
+          pedidoId: 'pedido-combo',
+          comboNome: 'Garapa',
+          opcaoNome: 'Curta',
+          itens: [item({ incluiCamisa: true, valorCamisa: '40' }), item()],
+        });
+        await service.create(usuarioId, { pedidoId: 'pedido-combo', metodo: 'PIX' as const });
+        expect(gateway.gerarCobrancaPix.mock.calls[0][0].comissaoPlataforma).toBe(26);
+      });
+
+      it('nao cobra se uma das provas ja foi cancelada', async () => {
+        prisma.inscricao.findMany.mockResolvedValue([
+          etapa('i1', 'oros'),
+          etapa('i2', 'iguatu', {}, { status: 'CANCELADA' }),
+        ]);
+        await expect(
+          service.create(usuarioId, { inscricaoId: 'i1', metodo: 'PIX' as const }),
+        ).rejects.toThrow('não pode mais ser pago');
+        expect(gateway.gerarCobrancaPix).not.toHaveBeenCalled();
+      });
+
+      it('so aceita a forma de pagamento que todas as provas aceitam', async () => {
+        prisma.inscricao.findMany.mockResolvedValue([
+          etapa('i1', 'oros'),
+          etapa('i2', 'iguatu', { aceitaPix: false }),
+        ]);
+        await expect(
+          service.create(usuarioId, { pedidoId: 'pedido-combo', metodo: 'PIX' as const }),
+        ).rejects.toThrow('não aceita pagamento via PIX');
+      });
+
+      it('manda um comprovante por prova, mesmo se o primeiro falhar', async () => {
+        prisma.pagamento.findFirst.mockResolvedValue({
+          id: 'pagamento-1',
+          pedidoId: 'pedido-combo',
+          valor: 244.42,
+          status: 'PENDENTE',
+        });
+        prisma.pagamento.findUnique.mockResolvedValue({
+          id: 'pagamento-1',
+          pedidoId: 'pedido-combo',
+          valor: 244.42,
+        });
+        emailService.enviarConfirmacaoInscricaoBatch.mockRejectedValueOnce(new Error('smtp'));
+
+        await service.confirmarPagamento({
+          gatewayPaymentId: 'mp_123',
+          valorPago: 244.42,
+          origem: 'webhook',
+        });
+
+        const enviados = emailService.enviarConfirmacaoInscricaoBatch.mock.calls.map((c: any) => c[0]);
+        expect(enviados.map((e: any) => e.nomeEvento)).toEqual(['oros', 'iguatu']);
+        expect(enviados.map((e: any) => e.atletas[0].inscricaoId)).toEqual(['i1', 'i2']);
+        expect(enviados[0].valorTotal).toBe('244.42 (total das 2 provas)');
+      });
     });
 
     it('recusa PIX quando o evento não aceita PIX', async () => {

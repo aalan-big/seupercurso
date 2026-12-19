@@ -45,6 +45,10 @@ function formatarData(iso: string, comHora = false) {
   })
 }
 
+const temCombo = computed(() =>
+  !!relatorio.value?.vendasPorDistancia.some((v) => v.combos.quantidade > 0 || v.combos.valor > 0),
+)
+
 function imprimir() {
   window.print()
 }
@@ -179,6 +183,50 @@ function imprimir() {
         </section>
       </div>
 
+      <!-- Vendas por distância -->
+      <section v-if="relatorio.vendasPorDistancia.length > 0">
+        <h2 class="mb-2 text-xs font-black uppercase tracking-wider text-slate-700">O que está vendendo, por distância</h2>
+        <div class="overflow-x-auto print:overflow-visible">
+          <table class="w-full text-xs">
+            <thead class="border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
+              <tr>
+                <th class="py-1.5 pr-2 text-left">Distância</th>
+                <th v-if="temCombo" class="py-1.5 pr-2 text-left">Venda</th>
+                <th class="py-1.5 pr-2 text-center">Inscrições</th>
+                <th class="py-1.5 pr-2 text-right">Bruto</th>
+                <th class="py-1.5 pr-2 text-right">Líquido</th>
+                <th class="py-1.5 text-right">Vagas restantes</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              <template v-for="(v, i) in relatorio.vendasPorDistancia" :key="i">
+                <tr class="break-inside-avoid">
+                  <td class="py-1.5 pr-2 font-semibold">{{ v.modalidade }}</td>
+                  <td v-if="temCombo" class="py-1.5 pr-2">Avulsa</td>
+                  <td class="py-1.5 pr-2 text-center">{{ v.avulsas.quantidade }}</td>
+                  <td class="py-1.5 pr-2 text-right whitespace-nowrap">{{ formatarValor(v.avulsas.valor) }}</td>
+                  <td class="py-1.5 pr-2 text-right font-semibold whitespace-nowrap">{{ formatarValor(v.avulsas.repasse) }}</td>
+                  <td class="py-1.5 text-right">{{ v.vagasRestantes ?? 'Sem limite próprio' }}</td>
+                </tr>
+                <tr v-if="temCombo" class="break-inside-avoid">
+                  <td class="py-1.5 pr-2 text-slate-500">{{ v.modalidade }}</td>
+                  <td class="py-1.5 pr-2">Combo</td>
+                  <td class="py-1.5 pr-2 text-center">{{ v.combos.quantidade }}</td>
+                  <td class="py-1.5 pr-2 text-right whitespace-nowrap">{{ formatarValor(v.combos.valor) }}</td>
+                  <td class="py-1.5 pr-2 text-right font-semibold whitespace-nowrap">{{ formatarValor(v.combos.repasse) }}</td>
+                  <td />
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+        <p class="mt-1 text-[10px] text-slate-500">
+          Não inclui inscrições de outro site; cortesias e isentos contam como avulsas. Em compras com vários atletas,
+          o valor é dividido pelo preço de cada inscrição.
+          <template v-if="temCombo">No combo, entra só a parte deste evento.</template>
+        </p>
+      </section>
+
       <!-- Pagamentos -->
       <section>
         <h2 class="mb-2 text-xs font-black uppercase tracking-wider text-slate-700">Pagamentos aprovados</h2>
@@ -207,7 +255,10 @@ function imprimir() {
                     class="block text-[10px] text-slate-500"
                   >comprado por {{ p.comprador }}</span>
                 </td>
-                <td class="py-1.5 pr-2">{{ p.modalidades.join('; ') }}</td>
+                <td class="py-1.5 pr-2">
+                  {{ p.modalidades.join('; ') }}
+                  <span v-if="p.combo" class="block text-[10px] text-slate-500">Combo {{ p.combo }} (parte deste evento)</span>
+                </td>
                 <td class="py-1.5 pr-2 whitespace-nowrap">{{ FORMAS[p.metodo] ?? p.metodo }}</td>
                 <td class="py-1.5 pr-2 text-right whitespace-nowrap">{{ formatarValor(p.valor) }}</td>
                 <td class="py-1.5 pr-2 text-right whitespace-nowrap">{{ formatarValor(p.taxaGateway) }}</td>

@@ -103,7 +103,24 @@ export class TentativaAnteriorService {
     const base = { eventoIds, cpfs };
     const pendentes = await this.expiracao.buscarInscricoes({
       clienteId: cliente.id,
-      categoria: { modalidade: { eventoId: { in: eventoIds } } },
+      OR: [
+        { categoria: { modalidade: { eventoId: { in: eventoIds } } } },
+        // Combo pendente vem com todas as provas, mesmo as que nao estao nesta
+        // compra: e um pagamento so, e cancelar metade deixaria a outra presa.
+        {
+          pedido: {
+            comboCompra: {
+              itens: {
+                some: {
+                  inscricao: {
+                    categoria: { modalidade: { eventoId: { in: eventoIds } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      ],
     });
     if (!pendentes.some((p) => cpfs.includes(cpfDoAtleta(p)))) {
       return { ...SEM_SUBSTITUICAO, ...base };

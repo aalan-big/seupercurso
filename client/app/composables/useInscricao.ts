@@ -129,6 +129,10 @@ export interface InscricaoComEvento {
     }
   }
   lote: { id: string; nome: string }
+  /** Comprada em combo: o pagamento, o cancelamento e a transferência valem para todas as provas. */
+  comboItem?: {
+    compra: { id: string; comboNome: string; opcaoNome: string; _count: { itens: number } }
+  } | null
   pagamentos: PagamentoDaInscricao[]
   resultado?: ResultadoInfo | null
   certificado?: CertificadoInfo | null

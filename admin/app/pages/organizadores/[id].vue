@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ArrowLeft, Search, Camera, ZoomIn, FileText, Percent } from 'lucide-vue-next'
+import { ArrowLeft, Search, Camera, ZoomIn, FileText, Layers, Percent } from 'lucide-vue-next'
 import type { OrganizadorAdmin } from '../../composables/useAdminOrganizadores'
 
 const route = useRoute()
 const config = useRuntimeConfig()
-const { buscar, aprovar, rejeitar, suspender, atualizarComissao } = useAdminOrganizadores()
+const { buscar, aprovar, rejeitar, suspender, atualizarComissao, liberarCombos } = useAdminOrganizadores()
 
 const organizador = ref<OrganizadorAdmin | null>(null)
 const carregando = ref(true)
@@ -42,6 +42,25 @@ async function salvarComissao() {
     erro.value = extrairErro(e)
   } finally {
     salvandoComissao.value = false
+  }
+}
+
+const salvandoCombos = ref(false)
+
+async function onLiberarCombos() {
+  if (!organizador.value) return
+  const liberar = !organizador.value.combosLiberados
+  if (!liberar && !window.confirm('Desligar os combos deste organizador? A venda dos combos dele para na hora. O que já foi vendido continua valendo.')) return
+  erro.value = ''
+  sucesso.value = ''
+  salvandoCombos.value = true
+  try {
+    organizador.value = await liberarCombos(route.params.id as string, liberar)
+    sucesso.value = liberar ? 'Combos liberados. O menu "Combos" aparece no painel dele.' : 'Combos desligados.'
+  } catch (e) {
+    erro.value = extrairErro(e)
+  } finally {
+    salvandoCombos.value = false
   }
 }
 
@@ -208,6 +227,29 @@ async function confirmarMotivo() {
                 @click="editandoComissao = false"
               >
                 Cancelar
+              </button>
+            </div>
+          </div>
+
+          <!-- Combos de inscrições -->
+          <div class="mt-4 border-t border-slate-100 pt-4">
+            <h3 class="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
+              <Layers :size="14" /> Combos de inscrições
+            </h3>
+            <p class="mt-1 text-[11px] text-slate-500">
+              Permite que ele venda duas ou mais provas dele com um pagamento só.
+            </p>
+            <div class="mt-2 flex items-center gap-3">
+              <span class="text-sm font-black" :class="organizador.combosLiberados ? 'text-emerald-700' : 'text-slate-700'">
+                {{ organizador.combosLiberados ? 'Liberado' : 'Desligado' }}
+              </span>
+              <button
+                type="button"
+                :disabled="salvandoCombos"
+                class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-slate-600 transition hover:bg-slate-100 disabled:opacity-50"
+                @click="onLiberarCombos"
+              >
+                {{ organizador.combosLiberados ? 'Desligar' : 'Liberar' }}
               </button>
             </div>
           </div>

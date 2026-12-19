@@ -31,6 +31,7 @@ export interface OrganizadorAdmin {
   id: string
   status: 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'SUSPENSO'
   comissaoPercentual: string
+  combosLiberados: boolean
   fotoRostoUrl: string | null
   documentoIdentidadeUrl: string | null
   motivoRevisao: string | null
@@ -85,5 +86,12 @@ export function useAdminOrganizadores() {
     })
   }
 
-  return { organizadores, fetchLista, buscar, aprovar, rejeitar, suspender, atualizarComissao }
+  async function liberarCombos(id: string, liberado: boolean) {
+    return api<OrganizadorAdmin>(`/admin/organizadores/${id}/combos`, {
+      method: 'POST',
+      body: { liberado }
+    })
+  }
+
+  return { organizadores, fetchLista, buscar, aprovar, rejeitar, suspender, atualizarComissao, liberarCombos }
 }

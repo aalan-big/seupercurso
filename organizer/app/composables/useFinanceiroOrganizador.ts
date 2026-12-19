@@ -46,8 +46,19 @@ export interface RelatorioFinanceiroEvento {
   }
   porForma: Array<{ metodo: string; quantidade: number; totalArrecadado: number; repasse: number }>
   porModalidade: Array<{ modalidade: string; confirmadas: number; importadas: number }>
+  /** Todas as distâncias do evento, inclusive as que não venderam nada. */
+  vendasPorDistancia: Array<{
+    modalidade: string
+    avulsas: { quantidade: number; valor: number; repasse: number }
+    combos: { quantidade: number; valor: number; repasse: number }
+    importadas: number
+    /** Nulo quando a distância não tem limite próprio de vagas. */
+    vagasRestantes: number | null
+  }>
   pagamentos: Array<{
     id: string
+    /** Nome do combo, quando o valor é só a parte deste evento. */
+    combo: string | null
     data: string
     comprador: string
     atletas: string[]

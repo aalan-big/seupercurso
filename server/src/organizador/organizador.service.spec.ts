@@ -272,6 +272,53 @@ describe('OrganizadorService', () => {
       });
     });
 
+    describe('etapa de combo', () => {
+      const outra = (status: string) => ({
+        id: 'inscricao-2',
+        status,
+        atletaCpf: '11122233344',
+        categoria: { modalidade: { eventoId: 'evento-2' } },
+      });
+      beforeEach(() => {
+        prisma.inscricao.findUnique.mockResolvedValue(
+          inscricao({ status: 'CONFIRMADA', comboItem: { compraId: 'compra-1' } }),
+        );
+        prisma.inscricao.findMany = jest.fn().mockResolvedValue([outra('CONFIRMADA')]);
+        prisma.inscricao.updateMany = jest.fn();
+        prisma.$transaction = jest.fn((ops: any[]) => Promise.all(ops));
+        prisma.inscricao.update = jest.fn().mockResolvedValue({});
+      });
+      const cancelar = (todasDoCombo?: boolean) =>
+        service.atualizarInscricao(usuarioId, 'inscricao-1', {
+          status: 'CANCELADA' as any,
+          todasDoCombo,
+        });
+
+      it('sem dizer se e uma ou todas, nao muda nada', async () => {
+        await expect(cancelar()).rejects.toThrow('faz parte de um combo');
+        expect(prisma.inscricao.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('todas: cancela as outras provas junto', async () => {
+        await cancelar(true);
+        expect(prisma.inscricao.updateMany).toHaveBeenCalledWith({
+          where: { id: { in: ['inscricao-2'] } },
+          data: { status: 'CANCELADA' },
+        });
+      });
+
+      it('so esta: deixa a outra como estava', async () => {
+        await cancelar(false);
+        expect(prisma.inscricao.updateMany).not.toHaveBeenCalled();
+        expect(prisma.inscricao.update).toHaveBeenCalled();
+      });
+
+      it('combo nao pago nao fica pela metade', async () => {
+        prisma.inscricao.findMany.mockResolvedValue([outra('PENDENTE_PAGAMENTO')]);
+        await expect(cancelar(false)).rejects.toThrow('ainda não foi pago');
+      });
+    });
+
     it('confirma e registra quem mudou quando nao ha outra', async () => {
       prisma.inscricao.findUnique.mockResolvedValue(inscricao());
       await mudar('CONFIRMADA');
@@ -333,7 +380,8 @@ describe('OrganizadorService', () => {
       atletaNome: nome,
       dependente: null,
       cliente: { pf: { nomeCompleto: 'Comprador' } },
-      categoria: { nome: 'Geral', modalidade: { nome: '5 km', eventoId: evento } },
+      categoria: { nome: 'Geral', modalidade: { id: 'm5', nome: '5 km', eventoId: evento } },
+      lote: { precos: [{ modalidadeId: 'm5', valor: 50 }] },
     });
 
     beforeEach(() => {
@@ -357,9 +405,15 @@ describe('OrganizadorService', () => {
         estado: 'CE',
       });
       prisma.inscricao.findMany.mockResolvedValue([
-        { importacaoId: null, categoria: { modalidade: { nome: '5 km' } } },
-        { importacaoId: 'imp-1', categoria: { modalidade: { nome: '5 km' } } },
+        { importacaoId: null, categoria: { modalidade: { id: 'm5', nome: '5 km' } } },
+        { importacaoId: 'imp-1', categoria: { modalidade: { id: 'm5', nome: '5 km' } } },
       ]);
+      prisma.modalidade = {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'm5', nome: '5 km', ativo: true, capacidade: 10, categorias: [{ _count: { inscricoes: 4 } }] },
+          { id: 'm10', nome: '10 km', ativo: true, capacidade: null, categorias: [] },
+        ]),
+      };
       prisma.pagamento = {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -417,6 +471,71 @@ describe('OrganizadorService', () => {
       ]);
       expect(r.porModalidade).toEqual([{ modalidade: '5 km', confirmadas: 2, importadas: 1 }]);
       expect(r.pagamentos[0].atletas).toEqual(['Ana', 'Bia']);
+    });
+
+    it('separa as vendas por distancia e mostra com zero a que nao vendeu', async () => {
+      const r = await service.obterRelatorioFinanceiroEvento(usuarioId, eventoId);
+
+      expect(r.vendasPorDistancia).toEqual([
+        {
+          modalidade: '5 km',
+          avulsas: { quantidade: 1, valor: 110, repasse: 95 },
+          combos: { quantidade: 0, valor: 0, repasse: 0 },
+          importadas: 1,
+          vagasRestantes: 6,
+        },
+        {
+          modalidade: '10 km',
+          avulsas: { quantidade: 0, valor: 0, repasse: 0 },
+          combos: { quantidade: 0, valor: 0, repasse: 0 },
+          importadas: 0,
+          vagasRestantes: null,
+        },
+      ]);
+    });
+
+    it('combo entra so com a parte desta etapa, mesmo com a outra vindo primeiro', async () => {
+      prisma.inscricao.findMany.mockResolvedValue([
+        { importacaoId: null, comboItem: { id: 'ci-1' }, categoria: { modalidade: { id: 'm5', nome: '5 km' } } },
+      ]);
+      prisma.pagamento.findMany.mockResolvedValue([
+        {
+          id: 'pg-3',
+          valor: 244.43,
+          valorLiquido: 220,
+          taxaGateway: 2.43,
+          comissaoPlataforma: 22,
+          gateway: 'mercadopago',
+          metodo: 'PIX',
+          dataPagamento: new Date('2026-11-03'),
+          createdAt: new Date('2026-11-03'),
+          inscricao: null,
+          pedido: {
+            cliente: { pf: { nomeCompleto: 'Eva' } },
+            inscricoes: [insc('Eva', 'evento-2'), insc('Eva')],
+            comboCompra: {
+              comboNome: 'Garapa',
+              opcaoNome: 'Curta',
+              itens: [
+                { valor: 110, inscricao: insc('Eva', 'evento-2') },
+                { valor: 110, inscricao: insc('Eva') },
+              ],
+            },
+          },
+        },
+      ]);
+
+      const r = await service.obterRelatorioFinanceiroEvento(usuarioId, eventoId);
+
+      expect(r.resumo).toMatchObject({
+        quantidadePagamentos: 1,
+        totalArrecadado: 122.21,
+        taxaGateway: 1.21,
+        comissaoPlataforma: 11,
+        repasse: 110,
+      });
+      expect(r.vendasPorDistancia[0].combos).toEqual({ quantidade: 1, valor: 122.21, repasse: 110 });
+      expect(r.pagamentos[0]).toMatchObject({ combo: 'Garapa · Curta', atletas: ['Eva'] });
     });
 
     it('evento de outro organizador nao abre', async () => {

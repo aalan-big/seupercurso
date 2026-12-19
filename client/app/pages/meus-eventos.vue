@@ -566,6 +566,9 @@ async function confirmarCancelamento(id: string) {
                   <span v-if="inscricao.atletaNome || inscricao.dependente?.nomeCompleto" class="flex items-center gap-1 rounded-xl bg-orange-100 border border-orange-200 px-3 py-1.5 text-xs font-black text-orange-950">
                     <Users :size="14" class="text-orange-600" /> Atleta: {{ inscricao.atletaNome || inscricao.dependente?.nomeCompleto }}
                   </span>
+                  <span v-if="inscricao.comboItem" class="flex items-center gap-1 rounded-xl bg-indigo-50 border border-indigo-200 px-3 py-1.5 text-xs font-bold text-indigo-900">
+                    <Package :size="14" /> Combo {{ inscricao.comboItem.compra.comboNome }} · {{ inscricao.comboItem.compra.opcaoNome }}
+                  </span>
                   <span class="flex items-center gap-1 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-black uppercase tracking-wider text-amber-400">
                     <Footprints :size="14" /> {{ inscricao.categoria.modalidade.nome }}
                   </span>
@@ -627,7 +630,9 @@ async function confirmarCancelamento(id: string) {
                     </p>
 
                     <div v-if="confirmandoId === inscricao.id" class="space-y-2">
-                      <p class="text-xs font-semibold text-slate-600">Confirmar cancelamento?</p>
+                      <p class="text-xs font-semibold text-slate-600">
+                        {{ inscricao.comboItem ? `Cancelar o combo inteiro (${inscricao.comboItem.compra._count.itens} provas)?` : 'Confirmar cancelamento?' }}
+                      </p>
                       <div class="flex gap-2">
                         <button
                           type="button"
@@ -652,7 +657,7 @@ async function confirmarCancelamento(id: string) {
                         class="flex w-full items-center justify-center gap-1.5 text-center rounded-xl bg-amber-500 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-xs hover:bg-amber-400 transition"
                         @click="abrirModalPagamento(inscricao)"
                       >
-                        <CreditCard :size="14" /> Efetuar Pagamento
+                        <CreditCard :size="14" /> {{ inscricao.comboItem ? 'Pagar combo' : 'Efetuar Pagamento' }}
                       </button>
                       <button
                         type="button"
@@ -666,7 +671,7 @@ async function confirmarCancelamento(id: string) {
                         class="w-full text-center text-xs font-bold text-red-600 hover:text-red-700 hover:underline py-1"
                         @click="confirmandoId = inscricao.id"
                       >
-                        Cancelar inscrição
+                        {{ inscricao.comboItem ? 'Cancelar combo' : 'Cancelar inscrição' }}
                       </button>
                     </div>
                   </div>
@@ -692,10 +697,13 @@ async function confirmarCancelamento(id: string) {
                       class="flex w-full items-center justify-center gap-1.5 text-center rounded-xl border border-indigo-200 bg-indigo-50 py-2.5 text-xs font-bold uppercase tracking-wider text-indigo-900 shadow-xs hover:bg-indigo-100 transition"
                       @click="abrirModal360(inscricao)"
                     >
-                      <Handshake :size="14" /> Transferir Vaga (E-mail)
+                      <Handshake :size="14" /> {{ inscricao.comboItem ? 'Transferir combo (E-mail)' : 'Transferir Vaga (E-mail)' }}
                     </button>
                     <p class="flex items-center justify-center gap-1 text-[10px] text-slate-400 text-center font-medium leading-tight pt-1">
-                      <Info :size="12" class="shrink-0" /> Inscrição paga não pode ser cancelada. Você pode transferi-la para o e-mail de outro atleta cadastrado.
+                      <Info :size="12" class="shrink-0" />
+                      {{ inscricao.comboItem
+                        ? 'Para desistir, fale com o organizador. O combo só pode ser transferido inteiro, com todas as provas.'
+                        : 'Inscrição paga não pode ser cancelada. Você pode transferi-la para o e-mail de outro atleta cadastrado.' }}
                     </p>
                   </div>
                 </div>
@@ -833,6 +841,9 @@ async function confirmarCancelamento(id: string) {
             <div>
               <h3 class="flex items-center gap-2 text-base font-black text-slate-900"><CreditCard :size="18" /> Efetuar Pagamento</h3>
               <p class="text-xs font-semibold text-slate-500">{{ dadosPix?.eventoNome || inscricaoAtualPagamento?.categoria?.modalidade?.evento?.nome || 'Inscrição' }}</p>
+              <p v-if="inscricaoAtualPagamento?.comboItem" class="mt-0.5 text-xs font-bold text-indigo-700">
+                Combo {{ inscricaoAtualPagamento.comboItem.compra.comboNome }}: este pagamento vale para as {{ inscricaoAtualPagamento.comboItem.compra._count.itens }} provas.
+              </p>
             </div>
             <button type="button" class="text-slate-400 hover:text-slate-600 p-1" @click="fecharModalPagamento"><X :size="18" /></button>
           </div>

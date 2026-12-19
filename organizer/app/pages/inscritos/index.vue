@@ -199,8 +199,28 @@ async function abrirModal360(inscrito: (typeof inscritos.value)[number]) {
   }
 }
 
+// Combo: mudar o status pede a escolha entre só esta prova ou todas.
+const outrasDoCombo = computed(() =>
+  (atletaSelecionado.value?.comboItem?.compra.itens ?? [])
+    .map((i) => i.inscricao)
+    .filter((i) => i.id !== atletaSelecionado.value?.id)
+)
+const precisaEscolherCombo = computed(
+  () =>
+    formInscrito.value.status !== atletaSelecionado.value?.status &&
+    outrasDoCombo.value.some((i) => i.status !== formInscrito.value.status)
+)
+const escolhaCombo = ref<'' | 'todas' | 'esta'>('')
+watch(() => [atletaSelecionado.value?.id, formInscrito.value.status], () => {
+  escolhaCombo.value = ''
+})
+
 async function salvarEdicao360() {
   if (!atletaSelecionado.value) return
+  if (precisaEscolherCombo.value && !escolhaCombo.value) {
+    erro.value = 'Esta inscrição faz parte de um combo. Escolha se a mudança vale só para esta prova ou para todas.'
+    return
+  }
   salvandoModal.value = true
   erro.value = ''
   sucessoModal.value = ''
@@ -214,7 +234,8 @@ async function salvarEdicao360() {
         ? formInscrito.value.modeloCamisaId || undefined
         : undefined,
       categoriaId: formInscrito.value.categoriaId || undefined,
-      status: formInscrito.value.status
+      status: formInscrito.value.status,
+      ...(precisaEscolherCombo.value ? { todasDoCombo: escolhaCombo.value === 'todas' } : {})
     })
     sucessoModal.value = 'Dados da inscrição atualizados com sucesso!'
     await carregar()
@@ -496,6 +517,9 @@ function formatarData(iso: string) {
               <div class="font-bold text-slate-900">{{ nomeCliente(inscrito) }}</div>
               <span v-if="inscrito.equipe" class="text-[10px] font-semibold text-slate-500 block">
                 Equipe: {{ inscrito.equipe }}
+              </span>
+              <span v-if="inscrito.comboItem" class="text-[10px] font-semibold text-slate-500 block">
+                Combo: {{ inscrito.comboItem.compra.comboNome }} · {{ inscrito.comboItem.compra.opcaoNome }}
               </span>
               <span v-if="compradorTitular(inscrito)" class="text-[10px] font-semibold text-slate-400 block">
                 {{ compradorTitular(inscrito) }}
@@ -819,6 +843,18 @@ function formatarData(iso: string) {
                   <option value="CANCELADA">🔴 Cancelada</option>
                   <option value="EXPIRADA">⚪ Expirada</option>
                 </select>
+                <fieldset v-if="precisaEscolherCombo" class="mt-3 space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-slate-800">
+                  <legend class="sr-only">Provas do combo</legend>
+                  <p class="font-bold">
+                    Esta inscrição faz parte do combo {{ atletaSelecionado?.comboItem?.compra.comboNome }}, junto com
+                    {{ outrasDoCombo.map((i) => i.categoria.modalidade.evento.nome).join(', ') }}.
+                  </p>
+                  <label class="flex items-center gap-2"><input v-model="escolhaCombo" type="radio" value="todas" /> Mudar em todas as provas do combo</label>
+                  <label class="flex items-center gap-2"><input v-model="escolhaCombo" type="radio" value="esta" /> Mudar só nesta prova</label>
+                  <p v-if="formInscrito.status === 'CANCELADA'" class="text-slate-600">
+                    Cancelar aqui libera a vaga, mas não devolve o dinheiro. O reembolso é feito por você no Mercado Pago.
+                  </p>
+                </fieldset>
               </div>
             </div>
           </div>

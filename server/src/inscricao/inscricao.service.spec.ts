@@ -207,6 +207,79 @@ describe('InscricaoService', () => {
       prisma.inscricao.update.mockResolvedValue({ id: 'inscricao-1' });
     });
 
+    describe('combo', () => {
+      const etapa = (id: string, evento = {}, extra = {}) => ({
+        id,
+        clienteId,
+        status: StatusInscricao.CONFIRMADA,
+        kitEntregueEm: null,
+        isFuncionario: false,
+        importacaoId: null,
+        comboItem: { compraId: 'compra-1' },
+        categoria: {
+          ...categoriaPadrao,
+          modalidade: {
+            ...categoriaPadrao.modalidade,
+            evento: {
+              id: `ev-${id}`,
+              nome: `Prova ${id}`,
+              dataInicio: dataEvento,
+              dataFim: new Date(Date.now() + 86_400_000),
+              permiteTransferencia: true,
+              camisasBloqueadas: false,
+              limiteTrocaCamisaAté: null,
+              ...evento,
+            },
+          },
+        },
+        ...extra,
+      });
+      const comEtapas = (...etapas: any[]) => {
+        prisma.inscricao.findUnique.mockResolvedValue(etapas[0]);
+        prisma.inscricao.findMany.mockResolvedValue(etapas);
+        prisma.inscricao.updateMany = jest.fn();
+      };
+      const transferir = () => service.transferirInscricao(usuarioId, 'a', 'maria@exemplo.com');
+
+      it('transfere todas as provas juntas', async () => {
+        comEtapas(etapa('a'), etapa('b'));
+        await transferir();
+        expect(prisma.inscricao.updateMany).toHaveBeenCalledWith({
+          where: { id: { in: ['a', 'b'] } },
+          data: expect.objectContaining({ clienteId: 'cliente-2', atletaCpf: '22233344455', numeroPeito: null }),
+        });
+      });
+
+      it.each([
+        ['ainda nao pago', etapa('b', {}, { status: StatusInscricao.PENDENTE_PAGAMENTO }), 'Pague o combo'],
+        ['uma prova cancelada', etapa('b', {}, { status: StatusInscricao.CANCELADA }), 'só pode ser transferido inteiro'],
+        ['uma prova ja aconteceu', etapa('b', { dataFim: new Date('2020-01-01') }), 'já aconteceu'],
+        ['kit de uma prova retirado', etapa('b', {}, { kitEntregueEm: new Date() }), 'já foi retirado'],
+        ['uma prova nao permite', etapa('b', { permiteTransferencia: false }), 'não permite transferência'],
+      ])('%s: nao transfere nenhuma', async (_nome, segunda, mensagem) => {
+        comEtapas(etapa('a'), segunda);
+        await expect(transferir()).rejects.toThrow(mensagem);
+        expect(prisma.inscricao.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('cancelar antes de pagar cancela todas as provas', async () => {
+        comEtapas(etapa('a', {}, { status: StatusInscricao.PENDENTE_PAGAMENTO }));
+        const r = await service.cancelar(usuarioId, 'a');
+        expect(r.status).toBe(StatusInscricao.CANCELADA);
+        expect(prisma.inscricao.updateMany.mock.calls[0][0].where.comboItem).toEqual({ compraId: 'compra-1' });
+        expect(prisma.inscricao.update).not.toHaveBeenCalled();
+      });
+
+      it('trocar categoria nao muda a distancia', async () => {
+        comEtapas(etapa('a'));
+        prisma.categoria.findUnique.mockResolvedValue({
+          ...categoriaPadrao,
+          modalidadeId: 'outra-distancia',
+        });
+        await expect(service.trocarCategoria(usuarioId, 'a', 'categoria-2')).rejects.toThrow('não mistura distâncias');
+      });
+    });
+
     it('grava os dados de quem recebe, nao os de quem repassou', async () => {
       await service.transferirInscricao(usuarioId, 'inscricao-1', 'maria@exemplo.com');
 

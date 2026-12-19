@@ -11,6 +11,8 @@ export interface Organizador {
   mpConectadoEm: string | null
   fotoRostoUrl: string | null
   documentoIdentidadeUrl: string | null
+  /** Liberado pela administracao, organizador por organizador. */
+  combosLiberados: boolean
   motivoRevisao: string | null
   createdAt: string
   updatedAt: string

@@ -21,6 +21,20 @@ export interface InscritoOrganizador {
   /** Veio de uma planilha de outro site (nulo = vendida aqui). */
   importacao?: { siteOrigem: string } | null
   atletaEmail?: string | null
+  /** Vendida em combo: as inscrições das outras provas estão em `itens`. */
+  comboItem?: {
+    compra: {
+      comboNome: string
+      opcaoNome: string
+      itens: Array<{
+        inscricao: {
+          id: string
+          status: string
+          categoria: { modalidade: { evento: { nome: string } } }
+        }
+      }>
+    }
+  } | null
   cliente: {
     usuario: { email: string }
     pf: { nomeCompleto: string; cpf: string; celular: string } | null
@@ -92,7 +106,7 @@ export function useInscritosOrganizador() {
 
   async function atualizarInscricao(
     id: string,
-    payload: { numeroPeito?: string; tamanhoCamisa?: string; modeloCamisaId?: string; categoriaId?: string; status?: string }
+    payload: { numeroPeito?: string; tamanhoCamisa?: string; modeloCamisaId?: string; categoriaId?: string; status?: string; todasDoCombo?: boolean }
   ) {
     const res = await api<InscritoOrganizador>(`/organizadores/me/inscritos/${id}`, {
       method: 'PATCH',

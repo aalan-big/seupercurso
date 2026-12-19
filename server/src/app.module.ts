@@ -19,6 +19,7 @@ import { ArteModule } from './arte/arte.module';
 import { DependenteModule } from './dependente/dependente.module';
 import { ContatoModule } from './contato/contato.module';
 import { CotacaoCronometragemModule } from './cotacao-cronometragem/cotacao-cronometragem.module';
+import { ComboModule } from './combo/combo.module';
 import { envValidationSchema } from './config/env.validation';
 
 @Module({
@@ -44,6 +45,7 @@ import { envValidationSchema } from './config/env.validation';
     ArteModule,
     ContatoModule,
     CotacaoCronometragemModule,
+    ComboModule,
   ],
   controllers: [AppController],
   providers: [AppService],

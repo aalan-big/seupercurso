@@ -8,5 +8,7 @@ import { EmailModule } from '../email/email.module';
   imports: [EmailModule, PagamentoModule],
   controllers: [InscricaoController],
   providers: [InscricaoService],
+  // As regras de elegibilidade, documento e lote valem tambem no combo.
+  exports: [InscricaoService],
 })
 export class InscricaoModule {}
