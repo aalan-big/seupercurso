@@ -350,6 +350,16 @@ export class MercadoPagoService implements GatewayPagamento {
   }
 
   private traduzirErro(data: any): string | null {
+    // Conta que recebe sem chave Pix cadastrada (codigo 13253): o Mercado Pago
+    // nao gera o QR Code. Quem resolve e o organizador, nao o atleta.
+    if (
+      /financial identity|without key enabled|\b13253\b/i.test(
+        JSON.stringify([data?.message, data?.cause]),
+      )
+    ) {
+      return 'O PIX deste evento está temporariamente indisponível: a conta de recebimento do organizador precisa ser regularizada no Mercado Pago. Avise o organizador ou tente outra forma de pagamento, se houver.';
+    }
+
     const causa = data?.cause?.[0]?.description || data?.cause?.[0]?.code;
     return data?.message ? String(causa || data.message) : null;
   }
