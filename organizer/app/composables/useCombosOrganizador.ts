@@ -64,6 +64,33 @@ export interface DadosCombo {
   }[]
 }
 
+export type GrupoDeVenda = 'vendidos' | 'aguardando' | 'encerrados'
+
+export interface CompraDeCombo {
+  id: string
+  data: string
+  grupo: GrupoDeVenda
+  atleta: string
+  cpf: string
+  opcaoId: string
+  opcaoNome: string
+  percentualDesconto: number
+  pagamento: 'PAGO' | 'ESTORNADO' | 'AGUARDANDO' | 'SEM_PAGAMENTO' | 'NAO_PAGO'
+  metodo: string | null
+  dataPagamento: string | null
+  valorPago: number
+  /** Uma por prova, na ordem de `eventos`; null se a inscrição foi apagada. */
+  etapas: ({ inscricaoId: string; status: string; numeroPeito: string | null; categoria: string } | null)[]
+}
+
+export interface PainelDeCombo {
+  combo: { id: string; nome: string; ativo: boolean }
+  eventos: { id: string; nome: string; dataInicio: string; confirmados: number }[]
+  opcoes: { id: string; nome: string; quantidade: number | null; vendidos: number; aguardando: number }[]
+  resumo: Record<GrupoDeVenda, number> & { recebido: number; recebidoLiquido: number }
+  compras: CompraDeCombo[]
+}
+
 export function useCombosOrganizador() {
   const api = useApi()
   const base = '/organizadores/me/combos'
@@ -90,5 +117,21 @@ export function useCombosOrganizador() {
     return api(`${base}/${id}`, { method: 'DELETE' })
   }
 
-  return { listar, listarEventos, salvar, ativar, remover }
+  function buscarVendas(id: string) {
+    return api<PainelDeCombo>(`${base}/${id}/vendas`)
+  }
+
+  async function exportarVendas(id: string, grupo: GrupoDeVenda) {
+    const arquivo = await api<Blob>(`${base}/${id}/vendas/exportar`, { query: { grupo }, responseType: 'blob' })
+    const url = URL.createObjectURL(arquivo)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `combos-${grupo}.xlsx`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+
+  return { listar, listarEventos, salvar, ativar, remover, buscarVendas, exportarVendas }
 }

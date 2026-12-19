@@ -207,6 +207,13 @@ function precoTotal(l: LoteCombo, opcao: number) {
         </div>
 
         <div class="mt-4 flex flex-wrap gap-2">
+          <NuxtLink
+            v-if="c.temCompras"
+            :to="`/combos/${c.id}`"
+            class="rounded-xl bg-slate-800 px-4 py-2 text-xs font-bold uppercase tracking-wide text-white transition hover:bg-slate-900"
+          >
+            Ver vendas
+          </NuxtLink>
           <button
             type="button"
             :disabled="processandoId === c.id || (!c.ativo && c.problemas.length > 0)"

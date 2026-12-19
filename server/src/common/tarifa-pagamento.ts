@@ -1,3 +1,5 @@
+import type { Prisma } from '../generated/prisma/client';
+
 type Decimalish = number | string | { toString(): string } | null | undefined;
 
 export interface ValoresPagamento {
@@ -33,4 +35,36 @@ export function tarifaGatewayDoPagamento(p: ValoresPagamento): number {
   }
 
   return numero(p.taxaGateway) ?? 0;
+}
+
+/**
+ * Valor, tarifa do gateway, comissao e liquido de um pagamento aprovado. A
+ * tabela do financeiro, o relatorio impresso e o painel de combos usam a mesma
+ * conta, para baterem.
+ */
+export function valoresDoPagamento(
+  pagamento: {
+    valor: Prisma.Decimal | number;
+    valorLiquido: Prisma.Decimal | null;
+    taxaGateway: Prisma.Decimal | null;
+    comissaoPlataforma: Prisma.Decimal | null;
+    gateway: string | null;
+  },
+  percentual: number,
+) {
+  const valor = Number(pagamento.valor);
+  // A tarifa do gateway ja esta embutida no valor pago pelo atleta. Sem a
+  // comissao: no Mercado Pago a taxaGateway gravada a incluia, e o repasse
+  // descontava a comissao duas vezes.
+  const taxa = tarifaGatewayDoPagamento(pagamento);
+  // Comissao retida de verdade, gravada na cobranca. O calculo so cobre
+  // linha antiga sem o dado: quando o atleta paga a comissao, o liquido ja
+  // a contem, e aplicar o percentual sobre ele cobrava percentual sobre
+  // percentual (R$ 2,20 onde o extrato dizia R$ 2,00).
+  const comissao =
+    pagamento.comissaoPlataforma !== null &&
+    pagamento.comissaoPlataforma !== undefined
+      ? Number(pagamento.comissaoPlataforma)
+      : Math.max(0, valor - taxa) * (percentual / 100);
+  return { valor, taxa, comissao, liquido: valor - taxa - comissao };
 }

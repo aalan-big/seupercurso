@@ -68,7 +68,7 @@ import {
 } from '../generated/prisma/enums';
 import { EmailService } from '../email/email.service';
 import { EMAIL_CONTA_IMPORTACAO } from '../common/conta-importacao';
-import { tarifaGatewayDoPagamento } from '../common/tarifa-pagamento';
+import { valoresDoPagamento } from '../common/tarifa-pagamento';
 
 @Injectable()
 export class OrganizadorService {
@@ -303,7 +303,7 @@ export class OrganizadorService {
     let totalTaxaGateway = 0;
 
     for (const pagamento of pagamentos) {
-      const { valor, taxa, comissao } = this.valoresDoPagamento(pagamento, percentual);
+      const { valor, taxa, comissao } = valoresDoPagamento(pagamento, percentual);
       totalArrecadado += valor;
       comissaoPlataforma += comissao;
       totalTaxaGateway += taxa;
@@ -371,38 +371,6 @@ export class OrganizadorService {
         repasse: e.totalArrecadado - e.taxaGateway - e.comissaoPlataforma,
       })),
     };
-  }
-
-  /**
-   * Valor, tarifa do gateway, comissao e liquido de um pagamento aprovado. A
-   * tabela do financeiro e o relatorio impresso usam a mesma conta, para os
-   * dois baterem.
-   */
-  private valoresDoPagamento(
-    pagamento: {
-      valor: Prisma.Decimal | number;
-      valorLiquido: Prisma.Decimal | null;
-      taxaGateway: Prisma.Decimal | null;
-      comissaoPlataforma: Prisma.Decimal | null;
-      gateway: string | null;
-    },
-    percentual: number,
-  ) {
-    const valor = Number(pagamento.valor);
-    // A tarifa do gateway ja esta embutida no valor pago pelo atleta. Sem a
-    // comissao: no Mercado Pago a taxaGateway gravada a incluia, e o repasse
-    // descontava a comissao duas vezes.
-    const taxa = tarifaGatewayDoPagamento(pagamento);
-    // Comissao retida de verdade, gravada na cobranca. O calculo so cobre
-    // linha antiga sem o dado: quando o atleta paga a comissao, o liquido ja
-    // a contem, e aplicar o percentual sobre ele cobrava percentual sobre
-    // percentual (R$ 2,20 onde o extrato dizia R$ 2,00).
-    const comissao =
-      pagamento.comissaoPlataforma !== null &&
-      pagamento.comissaoPlataforma !== undefined
-        ? Number(pagamento.comissaoPlataforma)
-        : Math.max(0, valor - taxa) * (percentual / 100);
-    return { valor, taxa, comissao, liquido: valor - taxa - comissao };
   }
 
   /** Parte de cada etapa num pagamento de combo, na ordem dos itens. */
@@ -630,7 +598,7 @@ export class OrganizadorService {
       // Mesma atribuicao da tabela: o pedido e do evento da primeira inscricao.
       if (inscricoesDoPagamento[0]?.categoria.modalidade.eventoId !== eventoId) continue;
 
-      let v = this.valoresDoPagamento(p, percentual);
+      let v = valoresDoPagamento(p, percentual);
       if (compra) {
         const parte = this.dividirEntreEtapas(v, compra.itens)[itemDaEtapa];
         v = { ...parte, liquido: parte.valor - parte.taxa - parte.comissao };
