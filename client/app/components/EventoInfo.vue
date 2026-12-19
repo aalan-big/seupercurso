@@ -314,6 +314,9 @@ async function compartilhar() {
       @fechar="arteAberta = false"
     />
 
+    <!-- A mesma prova vendida em combo com outra -->
+    <ComboAviso :evento-id="evento.id" />
+
     <!-- O Evento -->
     <section v-if="evento.descricao" class="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8">
       <h2 class="border-b border-slate-100 pb-3 text-lg font-black text-slate-900">O Evento</h2>

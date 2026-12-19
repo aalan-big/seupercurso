@@ -36,7 +36,8 @@ const OCUPA_VAGA = {
 interface EtapaReservada {
   evento: { id: string; nome: string; capacidade: number | null };
   modalidade: { id: string; capacidade: number | null };
-  categoria: { id: string; capacidade: number | null };
+  /** Ausente na vitrine: la a categoria ainda nao foi escolhida. */
+  categoria?: { id: string; capacidade: number | null };
   lote: { id: string; quantidade: number | null };
 }
 
@@ -44,7 +45,7 @@ interface EtapaReservada {
  * Compra do combo: um pedido com uma inscricao por etapa. Caminho separado do
  * carrinho (InscricaoService.createBatch), que nao muda.
  *
- * Ainda sem rota. Os valores ficam congelados em ComboCompra, e e por eles que
+ * Os valores ficam congelados em ComboCompra, e e por eles que
  * o PagamentoService cobra (nao pelo preco de lote de cada inscricao).
  */
 @Injectable()
@@ -349,14 +350,14 @@ export class ComboCompraService {
   }
 
   /** Categoria, distancia, evento e lote de cada etapa; falta em uma, para tudo. */
-  private async garantirVagas(
+  async garantirVagas(
     db: Db,
     etapas: EtapaReservada[],
     ignorar: string[] = [],
   ) {
     for (const { evento, modalidade, categoria, lote } of etapas) {
       const limites: Array<[number | null, Prisma.InscricaoWhereInput]> = [
-        [categoria.capacidade, { categoriaId: categoria.id }],
+        [categoria?.capacidade ?? null, { categoriaId: categoria?.id }],
         [modalidade.capacidade, { categoria: { modalidadeId: modalidade.id } }],
         [
           evento.capacidade,
@@ -389,6 +390,26 @@ export class ComboCompraService {
     atleta: { atletaDataNascimento: Date; atletaPcd: boolean },
     ignorar: string[] = [],
   ) {
+    const vigente = await this.loteDaOpcao(db, combo, opcaoId, ignorar);
+    const calculo = calcularValorCombo(combo, vigente.precos, {
+      dataNascimento: atleta.atletaDataNascimento,
+      pcd: atleta.atletaPcd,
+    });
+    if (!calculo.cobravel) {
+      throw new BadRequestException(
+        'O valor deste combo é menor do que o mínimo aceito no pagamento. Avise o organizador.',
+      );
+    }
+    return { ...calculo, lote: vigente.lote };
+  }
+
+  /** Lote e precos que valem agora para a opcao; recusa se nao ha nenhum. */
+  async loteDaOpcao(
+    db: Db,
+    combo: ComboCompleto,
+    opcaoId: string,
+    ignorar: string[] = [],
+  ) {
     const contar = (filtro: Prisma.ComboCompraWhereInput) =>
       db.comboCompra.count({
         where: {
@@ -419,16 +440,6 @@ export class ComboCompraService {
         'As vendas deste combo não estão abertas no momento.',
       );
     }
-
-    const calculo = calcularValorCombo(combo, vigente.precos, {
-      dataNascimento: atleta.atletaDataNascimento,
-      pcd: atleta.atletaPcd,
-    });
-    if (!calculo.cobravel) {
-      throw new BadRequestException(
-        'O valor deste combo é menor do que o mínimo aceito no pagamento. Avise o organizador.',
-      );
-    }
-    return { ...calculo, lote: vigente.lote };
+    return vigente;
   }
 }

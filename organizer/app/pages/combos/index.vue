@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertTriangle, CheckCircle, Layers, Plus } from 'lucide-vue-next'
+import { AlertTriangle, CheckCircle, Layers, Link2, Plus } from 'lucide-vue-next'
 import type { ComboOrganizador, EventoParaCombo, LoteCombo } from '../../composables/useCombosOrganizador'
 
 const { listar, listarEventos, ativar, remover } = useCombosOrganizador()
@@ -79,6 +79,24 @@ async function onRemover(c: ComboOrganizador) {
     perigo: true
   })
   if (ok) await executar(c.id, () => remover(c.id), 'Combo excluído.')
+}
+
+const clientBase = useRuntimeConfig().public.clientBase as string
+
+async function onCopiarLink(c: ComboOrganizador) {
+  erro.value = ''
+  // Sem a variavel no servidor o endereco viria como localhost, e o
+  // organizador divulgaria um link que nao abre.
+  const local = ['localhost', '127.0.0.1'].includes(window.location.hostname)
+  const site = !local && clientBase.includes('localhost') ? 'https://seupercurso.esp.br' : clientBase
+  // Sem os tracinhos: com eles o WhatsApp do celular le o id como chave Pix.
+  const url = `${site}/combos/${c.id.replace(/-/g, '')}`
+  try {
+    await navigator.clipboard.writeText(url)
+    sucesso.value = `Link copiado: ${url}`
+  } catch {
+    sucesso.value = `Link do combo: ${url}`
+  }
 }
 
 function situacao(c: ComboOrganizador) {
@@ -197,6 +215,14 @@ function precoTotal(l: LoteCombo, opcao: number) {
             @click="onAtivar(c)"
           >
             {{ c.ativo ? 'Desligar' : 'Ligar' }}
+          </button>
+          <button
+            v-if="c.ativo"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold uppercase tracking-wide text-slate-700 hover:bg-slate-100"
+            @click="onCopiarLink(c)"
+          >
+            <Link2 :size="14" /> Copiar link
           </button>
           <button
             v-if="liberado"
