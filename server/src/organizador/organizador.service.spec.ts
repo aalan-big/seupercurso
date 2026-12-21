@@ -317,6 +317,29 @@ describe('OrganizadorService', () => {
         prisma.inscricao.findMany.mockResolvedValue([outra('PENDENTE_PAGAMENTO')]);
         await expect(cancelar(false)).rejects.toThrow('ainda não foi pago');
       });
+
+      it('confirmar todas nao reativa prova cancelada ou expirada', async () => {
+        prisma.inscricao.findUnique.mockResolvedValue(
+          inscricao({ status: 'PENDENTE_PAGAMENTO', comboItem: { compraId: 'compra-1' } }),
+        );
+        prisma.inscricao.findMany.mockResolvedValue([]);
+        await service.atualizarInscricao(usuarioId, 'inscricao-1', {
+          status: 'CONFIRMADA' as any,
+          todasDoCombo: true,
+        });
+        // So busca as outras que esperam o pagamento.
+        expect(prisma.inscricao.findMany.mock.calls[0][0].where.status).toBe(
+          'PENDENTE_PAGAMENTO',
+        );
+        expect(prisma.inscricao.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('cancelar todas continua pegando qualquer outra que nao esteja cancelada', async () => {
+        await cancelar(true);
+        expect(prisma.inscricao.findMany.mock.calls[0][0].where.status).toEqual({
+          not: 'CANCELADA',
+        });
+      });
     });
 
     it('confirma e registra quem mudou quando nao ha outra', async () => {

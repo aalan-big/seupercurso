@@ -196,76 +196,96 @@ export class ComboCompraService {
     );
     await this.tentativaAnterior.cancelarPix(substituicao);
 
-    return this.prisma.$transaction(async (tx) => {
-      await this.tentativaAnterior.substituir(tx, cliente.id, substituicao);
+    return this.prisma
+      .$transaction(
+        async (tx) => {
+          await this.tentativaAnterior.substituir(tx, cliente.id, substituicao);
 
-      // Uma compra de combo por vez em cada evento, para a ultima vaga nao sair
-      // para duas. Sempre na mesma ordem, senao uma trava a outra.
-      const chaves = [
-        `combo:${combo.id}`,
-        ...etapas.map((e) => `combo-evento:${e.evento.id}`),
-      ].sort();
-      for (const chave of chaves) {
-        await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${chave}))) AS trava`;
-      }
+          // Uma compra de combo por vez em cada evento, para a ultima vaga nao sair
+          // para duas. Sempre na mesma ordem, senao uma trava a outra.
+          const chaves = [
+            `combo:${combo.id}`,
+            ...etapas.map((e) => `combo-evento:${e.evento.id}`),
+          ].sort();
+          for (const chave of chaves) {
+            await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${chave}))) AS trava`;
+          }
 
-      // O organizador edita sob a mesma trava: se mudou desde a leitura, o preco
-      // e as distancias daqui podem ser os antigos.
-      const agora = await tx.combo.findUnique({
-        where: { id: combo.id },
-        select: { updatedAt: true },
-      });
-      if (agora?.updatedAt.getTime() !== combo.updatedAt.getTime()) {
-        throw new ConflictException(
-          'O organizador acabou de alterar este combo. Confira os dados e tente de novo.',
-        );
-      }
+          // O organizador edita sob a mesma trava: se mudou desde a leitura, o preco
+          // e as distancias daqui podem ser os antigos.
+          const agora = await tx.combo.findUnique({
+            where: { id: combo.id },
+            select: { updatedAt: true },
+          });
+          if (agora?.updatedAt.getTime() !== combo.updatedAt.getTime()) {
+            throw new ConflictException(
+              'O organizador acabou de alterar este combo. Confira os dados e tente de novo.',
+            );
+          }
 
-      await this.garantirVagas(tx, etapas);
-      const preco = await this.resolverPreco(tx, combo, dto.opcaoId, atleta);
+          await this.garantirVagas(tx, etapas);
+          const preco = await this.resolverPreco(
+            tx,
+            combo,
+            dto.opcaoId,
+            atleta,
+          );
 
-      const pedido = await tx.pedido.create({
-        data: { clienteId: cliente.id },
-      });
-      const inscricoes: Prisma.InscricaoGetPayload<object>[] = [];
-      for (const etapa of etapas) {
-        inscricoes.push(
-          await tx.inscricao.create({
-            data: { ...etapa.dados, pedidoId: pedido.id },
-          }),
-        );
-      }
-      const compra = await tx.comboCompra.create({
-        data: {
-          pedidoId: pedido.id,
-          comboId: combo.id,
-          opcaoId: escolha.opcao.id,
-          loteId: preco.lote.id,
-          comboNome: combo.nome,
-          opcaoNome: escolha.opcao.nome,
-          loteNome: preco.lote.nome,
-          valorTabela: preco.valorTabela,
-          percentualDesconto: preco.percentual,
-          valor: preco.valor,
-          itens: {
-            create: inscricoes.map((i, n) => ({
-              inscricaoId: i.id,
-              valor: preco.partes[n],
-            })),
-          },
+          const pedido = await tx.pedido.create({
+            data: { clienteId: cliente.id },
+          });
+          const inscricoes: Prisma.InscricaoGetPayload<object>[] = [];
+          for (const etapa of etapas) {
+            inscricoes.push(
+              await tx.inscricao.create({
+                data: { ...etapa.dados, pedidoId: pedido.id },
+              }),
+            );
+          }
+          const compra = await tx.comboCompra.create({
+            data: {
+              pedidoId: pedido.id,
+              comboId: combo.id,
+              opcaoId: escolha.opcao.id,
+              loteId: preco.lote.id,
+              comboNome: combo.nome,
+              opcaoNome: escolha.opcao.nome,
+              loteNome: preco.lote.nome,
+              valorTabela: preco.valorTabela,
+              percentualDesconto: preco.percentual,
+              valor: preco.valor,
+              itens: {
+                create: inscricoes.map((i, n) => ({
+                  inscricaoId: i.id,
+                  valor: preco.partes[n],
+                })),
+              },
+            },
+          });
+
+          const camisas = etapas.reduce((total, e) => total + e.camisa, 0);
+          return {
+            pedidoId: pedido.id,
+            comboCompraId: compra.id,
+            inscricoes,
+            valorCombo: preco.valor,
+            valorTotal: Number((preco.valor + camisas).toFixed(2)),
+            status: StatusInscricao.PENDENTE_PAGAMENTO,
+          };
         },
+        // As compras do mesmo combo e evento fazem fila na trava. Com o limite
+        // padrao (5s), quem fica atras numa corrida de abertura caia com erro 500.
+        { maxWait: 10_000, timeout: 20_000 },
+      )
+      .catch((err: unknown) => {
+        // Prisma P2028: a transacao nao comecou ou passou do tempo. Nada foi gravado.
+        if ((err as { code?: string })?.code === 'P2028') {
+          throw new ConflictException(
+            'Muitas pessoas estão comprando este combo agora. Aguarde alguns segundos e tente de novo.',
+          );
+        }
+        throw err;
       });
-
-      const camisas = etapas.reduce((total, e) => total + e.camisa, 0);
-      return {
-        pedidoId: pedido.id,
-        comboCompraId: compra.id,
-        inscricoes,
-        valorCombo: preco.valor,
-        valorTotal: Number((preco.valor + camisas).toFixed(2)),
-        status: StatusInscricao.PENDENTE_PAGAMENTO,
-      };
-    });
   }
 
   private async resolverAtleta(

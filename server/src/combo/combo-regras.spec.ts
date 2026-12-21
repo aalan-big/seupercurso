@@ -84,6 +84,18 @@ describe('problemasDoCombo', () => {
     expect(problemasDoCombo(combo(), AGORA)).toEqual([]);
   });
 
+  it('a prova so passa quando o dia dela termina em Brasilia', () => {
+    // Gravada como so a data: meia-noite UTC = 21h da vespera em Brasilia.
+    const c = comEventos(oros({ dataInicio: new Date('2027-03-14T00:00:00Z') }), iguatu());
+    const problemas = (iso: string) => problemasDoCombo(c, new Date(iso)).join(' ');
+    // Vespera, 21h30 em Brasilia: ainda vende.
+    expect(problemas('2027-03-14T00:30:00Z')).not.toContain('já aconteceu');
+    // Dia da prova, 23h59 em Brasilia: ainda vende.
+    expect(problemas('2027-03-15T02:59:00Z')).not.toContain('já aconteceu');
+    // Dia seguinte, 00h em Brasilia: passou.
+    expect(problemas('2027-03-15T03:00:00Z')).toContain('já aconteceu');
+  });
+
   it.each([
     ['uma prova so', comEventos(oros()), 'pelo menos duas'],
     [

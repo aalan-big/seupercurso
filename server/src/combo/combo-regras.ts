@@ -6,6 +6,7 @@ import {
   VALOR_MINIMO_COBRANCA,
 } from '../common/validators/is-valor-cobravel.validator';
 import { ratearValor } from '../common/ratear-pagamento';
+import { provaJaPassou } from '../common/dia-da-prova';
 
 export const COMBO_INCLUDE = {
   // So o necessario: o organizador guarda as credenciais do Mercado Pago.
@@ -50,7 +51,7 @@ export function problemasDoCombo(
     }
     if (evento.status !== StatusEvento.PUBLICADO) {
       problemas.push(`"${evento.nome}" não está com inscrições abertas.`);
-    } else if (evento.dataInicio <= agora) {
+    } else if (provaJaPassou(evento.dataInicio, agora)) {
       problemas.push(`"${evento.nome}" já aconteceu.`);
     }
     if (evento.eventoGratuito) {

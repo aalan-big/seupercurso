@@ -107,7 +107,8 @@ function situacao(c: ComboOrganizador) {
 }
 
 const reais = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-const dataProva = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+// O dia da prova e gravado como meia-noite UTC: em Brasilia sairia o dia anterior.
+const dataProva = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'UTC' })
 
 function precoTotal(l: LoteCombo, opcao: number) {
   const valores = l.precos[opcao]?.valores

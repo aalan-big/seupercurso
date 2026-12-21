@@ -1773,7 +1773,13 @@ export class OrganizadorService {
     const outras = await this.prisma.inscricao.findMany({
       where: {
         id: { not: inscricaoId },
-        status: { not: status },
+        // Confirmar leva junto so as provas que esperam o pagamento. Uma
+        // cancelada (talvez estornada) ou expirada voltaria a ocupar vaga sem
+        // ninguem conferir: reativar e coisa de fazer nela, uma por uma.
+        status:
+          status === StatusInscricao.CONFIRMADA
+            ? StatusInscricao.PENDENTE_PAGAMENTO
+            : { not: status },
         comboItem: { compraId: inscricao.comboItem.compraId },
       },
       include: {

@@ -11,6 +11,7 @@ import {
   StatusOrganizador,
 } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
+import { diaDaProvaAindaNaoPassou } from '../common/dia-da-prova';
 import {
   COMBO_INCLUDE,
   precosDaOpcao,
@@ -112,7 +113,7 @@ export class ComboOrganizadorService {
       where: {
         organizadorId: organizador.id,
         eventoGratuito: false,
-        dataInicio: { gt: agora },
+        dataInicio: diaDaProvaAindaNaoPassou(agora),
         status: { notIn: [StatusEvento.CANCELADO, StatusEvento.FINALIZADO] },
       },
       select: {

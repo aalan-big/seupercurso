@@ -152,8 +152,9 @@ function acharDistancia(prova: EventoParaCombo, nome: string) {
   return (nome && prova.modalidades.find((m) => normalizar(m.nome) === normalizar(nome))?.id) || ''
 }
 
+// Conta no dia gravado (meia-noite UTC): passar por Brasilia voltava dois dias.
 function diaAnterior(iso: string) {
-  return paraCamposBrasilia(new Date(new Date(iso).getTime() - 86_400_000).toISOString()).data
+  return new Date(new Date(iso).getTime() - 86_400_000).toISOString().slice(0, 10)
 }
 
 function onMarcarProva() {
@@ -232,7 +233,8 @@ function comparacao(lote: LoteForm, opcao: OpcaoForm) {
 }
 
 const reais = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-const dataProva = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+// O dia da prova e gravado como meia-noite UTC: em Brasilia sairia o dia anterior.
+const dataProva = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'UTC' })
 
 const avisoTaxa = computed(() => {
   const escolhas = new Set(provas.value.map((p) => p.comissaoPagaPeloAtleta))

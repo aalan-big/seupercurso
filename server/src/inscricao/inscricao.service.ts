@@ -25,6 +25,7 @@ import {
 } from '../common/desconto-perfil';
 import { contarUsosCupom } from '../common/contar-usos-cupom';
 import { formatarDataHoraBrasilia } from '../common/formatar-data-brasilia';
+import { provaJaPassou } from '../common/dia-da-prova';
 import {
   FILTRO_SERVIDOR_EM_USO,
   FILTRO_SERVIDOR_LIVRE,
@@ -1130,11 +1131,38 @@ export class InscricaoService {
       );
     }
 
-    this.validarElegibilidadeCategoria(
-      novaCategoria,
-      cliente.pf,
-      novaCategoria.modalidade.evento.dataInicio,
-    );
+    if (inscricao.comboItem) {
+      // Mesmas regras da compra do combo: sem categoria de servidor, com vaga,
+      // e a idade de quem corre (pode ser um dependente), nao a do comprador.
+      if (novaCategoria.servidorPublico) {
+        throw new BadRequestException(
+          'A categoria Servidor Público não entra em combo.',
+        );
+      }
+      if (novaCategoriaId !== inscricao.categoriaId) {
+        await this.garantirVagaNaCategoria(
+          novaCategoria.id,
+          novaCategoria.capacidade,
+        );
+      }
+      this.validarElegibilidadeCategoria(
+        novaCategoria,
+        inscricao.atletaDataNascimento && inscricao.atletaGenero
+          ? {
+              dataNascimento: inscricao.atletaDataNascimento,
+              genero: inscricao.atletaGenero,
+              pcd: inscricao.atletaPcd,
+            }
+          : cliente.pf,
+        novaCategoria.modalidade.evento.dataInicio,
+      );
+    } else {
+      this.validarElegibilidadeCategoria(
+        novaCategoria,
+        cliente.pf,
+        novaCategoria.modalidade.evento.dataInicio,
+      );
+    }
 
     return this.prisma.inscricao.update({
       where: { id: inscricaoId },
@@ -1252,7 +1280,7 @@ export class InscricaoService {
       );
     }
     const passada = inscricoes.find(
-      (i) => i.categoria.modalidade.evento.dataFim < new Date(),
+      (i) => provaJaPassou(i.categoria.modalidade.evento.dataFim),
     );
     if (passada) {
       throw new BadRequestException(

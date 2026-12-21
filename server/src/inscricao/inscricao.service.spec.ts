@@ -278,6 +278,31 @@ describe('InscricaoService', () => {
         });
         await expect(service.trocarCategoria(usuarioId, 'a', 'categoria-2')).rejects.toThrow('não mistura distâncias');
       });
+
+      it('trocar categoria nao vai para servidor publico', async () => {
+        comEtapas(etapa('a'));
+        prisma.categoria.findUnique.mockResolvedValue({ ...categoriaPadrao, id: 'categoria-2', servidorPublico: true });
+        await expect(service.trocarCategoria(usuarioId, 'a', 'categoria-2')).rejects.toThrow('Servidor Público');
+        expect(prisma.inscricao.update).not.toHaveBeenCalled();
+      });
+
+      it('trocar categoria olha a idade de quem corre, nao a do comprador', async () => {
+        // Combo comprado para uma crianca; o comprador e adulto.
+        comEtapas(
+          etapa('a', {}, { atletaDataNascimento: new Date('2015-01-01'), atletaGenero: 'MASCULINO', atletaPcd: false }),
+        );
+        prisma.categoria.findUnique.mockResolvedValue({ ...categoriaPadrao, id: 'categoria-2', idadeMinima: 18 });
+        await expect(service.trocarCategoria(usuarioId, 'a', 'categoria-2')).rejects.toThrow('idade mínima de 18');
+        expect(prisma.inscricao.update).not.toHaveBeenCalled();
+      });
+
+      it('trocar categoria respeita as vagas da nova categoria', async () => {
+        comEtapas(etapa('a'));
+        prisma.categoria.findUnique.mockResolvedValue({ ...categoriaPadrao, id: 'categoria-2', capacidade: 1 });
+        prisma.inscricao.count = jest.fn().mockResolvedValue(1);
+        await expect(service.trocarCategoria(usuarioId, 'a', 'categoria-2')).rejects.toThrow('Não há mais vagas');
+        expect(prisma.inscricao.update).not.toHaveBeenCalled();
+      });
     });
 
     it('grava os dados de quem recebe, nao os de quem repassou', async () => {
