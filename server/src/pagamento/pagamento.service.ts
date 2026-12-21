@@ -430,16 +430,19 @@ export class PagamentoService {
     // do atleta e o organizador recebe o preço cheio da inscrição.
     const valorAntesDaTarifa = divisao.valorAntesDaTarifa;
 
-    // A tarifa do gateway é sempre do atleta, nos dois casos: o gross-up faz
-    // sobrar exatamente o valor a dividir entre organizador e plataforma.
+    // A tarifa do gateway sai do repasse do organizador: o Mercado Pago a
+    // desconta da conta dele. Se o repasse nao a cobre (ou a regra antiga
+    // estiver ligada), o atleta paga a tarifa pelo gross-up, como antes.
     // A tarifa e da conta que recebe: usar a nossa faria o gross-up errar para
     // todo organizador com prazo de liberacao diferente do nosso, e a diferenca
     // sairia do repasse dele.
     const percentualCartao =
       await this.tarifaService.obterPercentualCartaoDoEvento(evento.id);
 
-    const valorCobrado = this.tarifaService.calcularValorCobrado(
+    const valorCobrado = this.tarifaService.calcularValorDoAtleta(
       valorAntesDaTarifa,
+      // Na conta da plataforma o organizador nao recebe nada: a tarifa e do atleta.
+      naContaDaPlataforma ? undefined : divisao.repasseOrganizador,
       dto.metodo,
       parcelas,
       percentualCartao,

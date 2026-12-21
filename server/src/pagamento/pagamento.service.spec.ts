@@ -16,6 +16,8 @@ import { TarifaService } from './tarifa.service';
 import { ConfigService } from '@nestjs/config';
 
 describe('PagamentoService', () => {
+  // Variaveis de ambiente lidas pelo TarifaService; vazio = padroes.
+  let config: Record<string, string> = {};
   let service: PagamentoService;
   let prisma: any;
   let gateway: any;
@@ -104,6 +106,7 @@ describe('PagamentoService', () => {
       notificarComissao: jest.fn(),
     };
 
+    config = {};
     const moduleRef = await Test.createTestingModule({
       providers: [
         PagamentoService,
@@ -116,7 +119,7 @@ describe('PagamentoService', () => {
         TarifaService,
         // Sem overrides, o TarifaService usa os padroes: PIX R$ 1,99 fixo e
         // cartao 2,99% por parcela + R$ 0,49.
-        { provide: ConfigService, useValue: { get: () => undefined } },
+        { provide: ConfigService, useValue: { get: (k: string) => config[k] } },
       ],
     }).compile();
 
@@ -176,8 +179,8 @@ describe('PagamentoService', () => {
         expect.objectContaining({
           data: expect.objectContaining({
             inscricaoId: inscricaoPadrao.id,
-            // 60 de inscricao + 0,99% de tarifa de PIX, paga pelo atleta
-            valor: 60.6,
+            // 60 de inscricao; a tarifa do PIX sai do repasse do organizador
+            valor: 60,
             metodo: 'PIX',
             status: 'PENDENTE',
             gateway: 'mercadopago',
@@ -197,7 +200,7 @@ describe('PagamentoService', () => {
 
       // So a inscricao pagante (60) entra; o servidor nao soma mais 60.
       expect(gateway.gerarCobrancaPix).toHaveBeenCalledWith(
-        expect.objectContaining({ valor: 60.6 }),
+        expect.objectContaining({ valor: 60 }),
       );
     });
 
@@ -216,7 +219,7 @@ describe('PagamentoService', () => {
 
       // 60 cheio + 30 do funcionario = 90 de base, e a comissao sobre os 90.
       expect(gateway.gerarCobrancaPix).toHaveBeenCalledWith(
-        expect.objectContaining({ valor: 90.9 }),
+        expect.objectContaining({ valor: 90 }),
       );
       expect(prisma.pagamento.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ comissaoPlataforma: 9 }),
@@ -274,10 +277,10 @@ describe('PagamentoService', () => {
       it('pagar por uma etapa cobra o combo inteiro, pelo preco do combo', async () => {
         await service.create(usuarioId, { inscricaoId: 'i1', metodo: 'PIX' as const });
 
-        // 220 + 10% de taxa = 242; com a tarifa do PIX, 244,42. Nunca os 60 do lote.
+        // 220 + 10% de taxa = 242; a tarifa do PIX e do organizador. Nunca os 60 do lote.
         expect(gateway.gerarCobrancaPix).toHaveBeenCalledWith(
           expect.objectContaining({
-            valor: 244.42,
+            valor: 242,
             comissaoPlataforma: 22,
             referenciaExterna: 'pedido-combo',
           }),
@@ -440,7 +443,7 @@ describe('PagamentoService', () => {
       // da aplicacao, e a venda inteira falha. Nao ha o que reter: o dinheiro ja
       // cai todo aqui. O atleta continua pagando o mesmo.
       expect(gateway.gerarCobrancaPix).toHaveBeenCalledWith(
-        expect.objectContaining({ comissaoPlataforma: 0, valor: 60.6 }),
+        expect.objectContaining({ comissaoPlataforma: 0, valor: 60 }),
       );
     });
 
@@ -453,7 +456,16 @@ describe('PagamentoService', () => {
       expect(gateway.gerarCobrancaPix).not.toHaveBeenCalled();
     });
 
-    it('cobra a tarifa do gateway do atleta, acima do valor da inscrição', async () => {
+    it('o atleta paga so a inscricao: a tarifa do gateway sai do organizador', async () => {
+      await service.create(usuarioId, dto);
+
+      expect(gateway.gerarCobrancaPix).toHaveBeenCalledWith(
+        expect.objectContaining({ valor: 60, comissaoPlataforma: 6 }),
+      );
+    });
+
+    it('com TARIFA_PAGA_PELO_ATLETA=true volta a regra antiga', async () => {
+      config.TARIFA_PAGA_PELO_ATLETA = 'true';
       await service.create(usuarioId, dto);
 
       // 60 / (1 - 0,0099): o gross-up faz sobrar exatamente 60 apos a tarifa
@@ -474,12 +486,12 @@ describe('PagamentoService', () => {
       });
       const noCartao = gateway.processarPagamentoCartao.mock.calls[0][0];
 
-      // O repasse nao pode depender do meio de pagamento: a tarifa e sempre do
-      // atleta, entao a comissao retida e a mesma nos dois casos.
+      // A comissao da plataforma nao depende do meio de pagamento.
       expect(noPix.comissaoPlataforma).toBe(6);
       expect(noCartao.comissaoPlataforma).toBe(6);
-      // O cartao e mais caro, entao o atleta paga mais por ele.
-      expect(noCartao.valor).toBeGreaterThan(noPix.valor);
+      // A tarifa e do organizador nos dois: o atleta paga o mesmo.
+      expect(noPix.valor).toBe(60);
+      expect(noCartao.valor).toBe(60);
     });
   });
 

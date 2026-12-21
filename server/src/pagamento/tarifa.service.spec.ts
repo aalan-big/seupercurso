@@ -121,3 +121,46 @@ describe('auditoria do repasse da tarifa', () => {
     // Nos dois casos a plataforma recebe os mesmos R$ 10.
   });
 });
+
+describe('calcularValorDoAtleta: quem paga a tarifa do gateway', () => {
+  const comConfig = (config: Record<string, string>) =>
+    new TarifaService({ get: (k: string) => config[k] } as any, {} as any);
+  const nova = comConfig({});
+
+  it('o repasse do organizador cobre a tarifa: o atleta paga so o valor', () => {
+    // R$ 100 + 10% de taxa de servico; o organizador recebe 100 antes da tarifa.
+    expect(nova.calcularValorDoAtleta(110, 100, MetodoPagamento.PIX)).toBe(110);
+    expect(nova.calcularValorDoAtleta(110, 100, MetodoPagamento.CARTAO_CREDITO, 3)).toBe(110);
+  });
+
+  it('o repasse nao cobre a tarifa: o atleta paga a tarifa, como antes', () => {
+    // Cupom grande com a comissao absorvida: sobram 10 centavos ao organizador.
+    const antiga = nova.calcularValorCobrado(50, MetodoPagamento.CARTAO_CREDITO);
+    expect(nova.calcularValorDoAtleta(50, 0.1, MetodoPagamento.CARTAO_CREDITO)).toBe(antiga);
+    expect(antiga).toBeGreaterThan(50);
+  });
+
+  it('sem repasse informado (cobranca na conta da plataforma), a tarifa e do atleta', () => {
+    expect(nova.calcularValorDoAtleta(10, undefined, MetodoPagamento.PIX)).toBe(
+      nova.calcularValorCobrado(10, MetodoPagamento.PIX),
+    );
+    expect(nova.calcularValorDoAtleta(10, 0, MetodoPagamento.PIX)).toBe(
+      nova.calcularValorCobrado(10, MetodoPagamento.PIX),
+    );
+  });
+
+  it('TARIFA_PAGA_PELO_ATLETA=true volta a regra antiga em tudo', () => {
+    const antiga = comConfig({ TARIFA_PAGA_PELO_ATLETA: 'true' });
+    expect(antiga.calcularValorDoAtleta(110, 100, MetodoPagamento.PIX)).toBe(
+      antiga.calcularValorCobrado(110, MetodoPagamento.PIX),
+    );
+    expect(antiga.calcularOpcoesParcelamento(110, undefined, 100)[0].total).toBeGreaterThan(110);
+  });
+
+  it('parcelamento mostra o mesmo valor que a cobranca vai usar', () => {
+    const opcoes = nova.calcularOpcoesParcelamento(110, undefined, 100);
+    expect(opcoes.map((o) => o.total)).toEqual(opcoes.map(() => 110));
+    // Sem repasse informado, como antes.
+    expect(nova.calcularOpcoesParcelamento(110)[0].total).toBeGreaterThan(110);
+  });
+});

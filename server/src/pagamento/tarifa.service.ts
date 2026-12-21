@@ -37,7 +37,11 @@ export function dividirComissao(
   valorBase: number,
   comissao: number,
   comissaoPagaPeloAtleta: boolean,
-): { taxaServico: number; valorAntesDaTarifa: number; repasseOrganizador: number } {
+): {
+  taxaServico: number;
+  valorAntesDaTarifa: number;
+  repasseOrganizador: number;
+} {
   const taxaServico = comissaoPagaPeloAtleta
     ? comissao
     : Math.max(0, Number((comissao - valorBase).toFixed(2)));
@@ -47,16 +51,25 @@ export function dividirComissao(
   return {
     taxaServico,
     valorAntesDaTarifa,
-    repasseOrganizador: Math.max(0, Number((valorAntesDaTarifa - comissao).toFixed(2))),
+    repasseOrganizador: Math.max(
+      0,
+      Number((valorAntesDaTarifa - comissao).toFixed(2)),
+    ),
   };
 }
 
 /**
- * Centraliza as tarifas do gateway e o repasse delas ao pagador.
+ * Centraliza as tarifas do gateway e quem as paga.
  *
- * Regra do negócio: a tarifa do gateway é sempre paga por quem compra. O
- * organizador recebe o valor da inscrição menos a comissão da plataforma, e a
- * plataforma recebe a comissão cheia — nenhum dos dois absorve tarifa.
+ * Regra do negócio (desde 2026-12): a tarifa do gateway sai do repasse do
+ * organizador, e o atleta paga só a inscrição (mais a taxa de serviço, quando
+ * o organizador a repassa). Os organizadores reclamavam da terceira linha no
+ * checkout. A plataforma continua recebendo a comissão cheia.
+ *
+ * Exceção: se o repasse do organizador não cobre a tarifa (cupom grande com a
+ * comissão absorvida, cobrança só da taxa do site), o atleta paga a tarifa como
+ * antes; senão o Mercado Pago recusaria a venda. `TARIFA_PAGA_PELO_ATLETA=true`
+ * volta à regra antiga, em que a tarifa era sempre somada ao valor do atleta.
  *
  * Antes disso a fórmula estava escrita em três lugares (serviço e dois
  * formulários), e o PIX não repassava nada: a tarifa saía do repasse do
@@ -84,9 +97,24 @@ export class TarifaService {
     eventoId?: string,
     baseComissao?: number,
   ): Promise<number> {
+    return (
+      (await this.calcularDivisao(valorBase, eventoId, baseComissao))
+        ?.taxaServico ?? 0
+    );
+  }
+
+  /**
+   * A mesma divisao da cobranca (`dividirComissao`) para a tela: taxa de
+   * servico e quanto sobra ao organizador. Null sem evento.
+   */
+  async calcularDivisao(
+    valorBase: number,
+    eventoId?: string,
+    baseComissao?: number,
+  ): Promise<ReturnType<typeof dividirComissao> | null> {
     const base = Math.max(0, valorBase || 0);
     const baseTaxa = Math.max(0, baseComissao ?? base);
-    if (!eventoId || (base <= 0 && baseTaxa <= 0)) return 0;
+    if (!eventoId || (base <= 0 && baseTaxa <= 0)) return null;
 
     const evento = await this.prisma.evento.findUnique({
       where: { id: eventoId },
@@ -95,12 +123,51 @@ export class TarifaService {
         organizador: { select: { comissaoPercentual: true } },
       },
     });
-    if (!evento) return 0;
+    if (!evento) return null;
 
     const percentual = Number(evento.organizador?.comissaoPercentual ?? 10);
     const comissao = Number((baseTaxa * (percentual / 100)).toFixed(2));
 
-    return dividirComissao(base, comissao, evento.comissaoPagaPeloAtleta).taxaServico;
+    return dividirComissao(base, comissao, evento.comissaoPagaPeloAtleta);
+  }
+
+  /**
+   * Valor cobrado do atleta. A tarifa do gateway sai do repasse do
+   * organizador quando ele cobre a tarifa; senao (ou com a regra antiga
+   * ligada) entra no valor do atleta pelo gross-up.
+   *
+   * @param repasseOrganizador o que sobra ao organizador antes da tarifa
+   *   (`dividirComissao`). Sem ele, a tarifa e do atleta.
+   */
+  calcularValorDoAtleta(
+    valorAntesDaTarifa: number,
+    repasseOrganizador: number | undefined,
+    metodo: MetodoPagamento,
+    parcelas = 1,
+    percentualCartao?: number,
+  ): number {
+    const comTarifa = this.calcularValorCobrado(
+      valorAntesDaTarifa,
+      metodo,
+      parcelas,
+      percentualCartao,
+    );
+    const tarifa = comTarifa - valorAntesDaTarifa;
+    const organizadorPaga =
+      !this.tarifaPagaPeloAtleta() &&
+      repasseOrganizador !== undefined &&
+      repasseOrganizador > 0 &&
+      // A tarifa com gross-up e um pouco maior que a real: margem a favor.
+      repasseOrganizador >= tarifa;
+    return organizadorPaga ? Number(valorAntesDaTarifa.toFixed(2)) : comTarifa;
+  }
+
+  private tarifaPagaPeloAtleta(): boolean {
+    return (
+      String(this.configService.get('TARIFA_PAGA_PELO_ATLETA') ?? '')
+        .trim()
+        .toLowerCase() === 'true'
+    );
   }
 
   /**
@@ -191,15 +258,28 @@ export class TarifaService {
   ): number {
     return Number(
       (
-        this.calcularValorCobrado(valorBase, metodo, parcelas, percentualCartao) -
-        valorBase
+        this.calcularValorCobrado(
+          valorBase,
+          metodo,
+          parcelas,
+          percentualCartao,
+        ) - valorBase
       ).toFixed(2),
     );
   }
 
-  /** Opções de parcelamento com o valor já acrescido da tarifa. */
-  calcularOpcoesParcelamento(valorBase: number, percentualCartao?: number) {
-    const { maxParcelas, valorMinimoParcela } = this.obterTabela(percentualCartao);
+  /**
+   * Opções de parcelamento com o valor que o atleta paga. Com o repasse do
+   * organizador, a tarifa sai dele (ver `calcularValorDoAtleta`); sem, ela é
+   * somada ao valor, como antes.
+   */
+  calcularOpcoesParcelamento(
+    valorBase: number,
+    percentualCartao?: number,
+    repasseOrganizador?: number,
+  ) {
+    const { maxParcelas, valorMinimoParcela } =
+      this.obterTabela(percentualCartao);
     if (!valorBase || valorBase <= 0) return [];
 
     const teto = Math.min(
@@ -209,8 +289,9 @@ export class TarifaService {
 
     return Array.from({ length: teto }, (_, i) => {
       const num = i + 1;
-      const total = this.calcularValorCobrado(
+      const total = this.calcularValorDoAtleta(
         valorBase,
+        repasseOrganizador,
         MetodoPagamento.CARTAO_CREDITO,
         num,
         percentualCartao,
@@ -248,7 +329,9 @@ export class TarifaService {
 
     const valor = Number(bruto);
     if (!Number.isFinite(valor) || valor < 0) {
-      this.logger.warn(`${chave} inválida ("${bruto}"); usando o padrão ${padrao}.`);
+      this.logger.warn(
+        `${chave} inválida ("${bruto}"); usando o padrão ${padrao}.`,
+      );
       return padrao;
     }
     return valor;

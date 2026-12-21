@@ -165,8 +165,8 @@ function exportarRelatorioCSV() {
               v-if="financeiro.totalTaxaGateway > 0"
               class="mt-1 text-[11px] text-white/80"
             >
-              As tarifas do gateway ({{ formatarValor(financeiro.totalTaxaGateway) }}) já
-              estão embutidas no valor pago pelo atleta.
+              As tarifas do Mercado Pago ({{ formatarValor(financeiro.totalTaxaGateway) }}) já
+              foram descontadas do seu repasse.
             </p>
             <p v-if="financeiro.pendencia" class="mt-2 rounded-lg bg-white/15 px-3 py-2 text-[11px] font-semibold leading-relaxed">
               {{ financeiro.pendencia }}

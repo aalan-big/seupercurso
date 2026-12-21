@@ -696,8 +696,8 @@ function onSubmit() {
         </div>
 
         <p class="text-[11px] text-slate-500">
-          Em qualquer uma das opções, a tarifa do meio de pagamento é sempre somada ao
-          valor do atleta.
+          Em qualquer uma das opções, a tarifa do Mercado Pago (PIX ou cartão) é
+          descontada do seu repasse: o atleta não vê nem paga essa taxa.
         </p>
       </div>
     </div>

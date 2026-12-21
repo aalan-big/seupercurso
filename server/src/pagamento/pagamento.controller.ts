@@ -61,25 +61,35 @@ export class PagamentoController {
 
     // A comissao entra no valor do atleta apenas quando o organizador escolheu
     // repassa-la; e o que o checkout mostra como "taxa de servico".
-    const taxaServico = await this.tarifaService.calcularTaxaServico(
+    const divisao = await this.tarifaService.calcularDivisao(
       baseValida,
       eventoId,
       baseTaxa,
     );
+    const taxaServico = divisao?.taxaServico ?? 0;
     const comTaxa = Number((baseValida + taxaServico).toFixed(2));
     if (comTaxa <= 0) return tabela;
+
+    // A mesma conta da cobranca: a tarifa sai do organizador quando o repasse
+    // dele a cobre. Sem isso a tela mostraria um total e o PIX sairia com outro.
+    const repasse = divisao?.repasseOrganizador;
+    const pixTotal = this.tarifaService.calcularValorDoAtleta(
+      comTaxa,
+      repasse,
+      MetodoPagamento.PIX,
+    );
 
     return {
       ...tabela,
       taxaServico,
-      pixTotal: this.tarifaService.calcularValorCobrado(
-        comTaxa,
-        MetodoPagamento.PIX,
-      ),
-      pixTarifa: this.tarifaService.estimarTarifa(comTaxa, MetodoPagamento.PIX),
+      pixTotal,
+      // So a parte que o atleta paga: zero quando a tarifa e do organizador,
+      // e a linha some do checkout.
+      pixTarifa: Number((pixTotal - comTaxa).toFixed(2)),
       parcelamento: this.tarifaService.calcularOpcoesParcelamento(
         comTaxa,
         percentualCartao,
+        repasse,
       ),
     };
   }
