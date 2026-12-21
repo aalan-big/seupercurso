@@ -26,6 +26,7 @@ import {
 import { contarUsosCupom } from '../common/contar-usos-cupom';
 import { formatarDataHoraBrasilia } from '../common/formatar-data-brasilia';
 import { provaJaPassou } from '../common/dia-da-prova';
+import { percentualComissaoDoEvento } from '../common/comissao-do-evento';
 import {
   FILTRO_SERVIDOR_EM_USO,
   FILTRO_SERVIDOR_LIVRE,
@@ -1429,15 +1430,18 @@ export class InscricaoService {
         modalidade: {
           select: {
             evento: {
-              select: { organizador: { select: { comissaoPercentual: true } } },
+              select: {
+                comissaoPercentual: true,
+                organizador: { select: { comissaoPercentual: true } },
+              },
             },
           },
         },
       },
     });
-    const percentual = Number(
-      categoria?.modalidade.evento.organizador?.comissaoPercentual ?? 10,
-    );
+    const percentual = categoria
+      ? percentualComissaoDoEvento(categoria.modalidade.evento)
+      : 10;
     return Number((base * (percentual / 100)).toFixed(2));
   }
 

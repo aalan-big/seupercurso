@@ -204,6 +204,28 @@ describe('PagamentoService', () => {
       );
     });
 
+    it('usa a comissao propria do evento no lugar da do organizador', async () => {
+      prisma.inscricao.findMany.mockResolvedValue([
+        {
+          ...inscricaoPadrao,
+          categoria: {
+            ...inscricaoPadrao.categoria,
+            modalidade: {
+              ...inscricaoPadrao.categoria.modalidade,
+              evento: { ...inscricaoPadrao.categoria.modalidade.evento, comissaoPercentual: '5' },
+            },
+          },
+        },
+      ]);
+
+      await service.create(usuarioId, dto);
+
+      // 5% de 60, e nao os 10% do organizador.
+      expect(gateway.gerarCobrancaPix).toHaveBeenCalledWith(
+        expect.objectContaining({ comissaoPlataforma: 3 }),
+      );
+    });
+
     it('cobra o funcionário com o percentual gravado na inscrição', async () => {
       prisma.inscricao.findMany.mockResolvedValue([
         inscricaoPadrao,

@@ -158,6 +158,33 @@ export class AdminService {
   }
 
   /**
+   * Comissao de um evento so. As cobrancas novas ja saem com ela; o que foi
+   * pago fica com a comissao gravada na hora. Null volta a do organizador.
+   */
+  async atualizarComissaoEvento(id: string, comissaoPercentual: number | null) {
+    const evento = await this.getEventoOuFalhar(id);
+    const anterior =
+      evento.comissaoPercentual === null ? null : Number(evento.comissaoPercentual);
+
+    const atualizado = await this.prisma.evento.update({
+      where: { id },
+      data: { comissaoPercentual },
+      include: EVENTO_INCLUDE,
+    });
+
+    this.auditLogService.log({
+      categoria: CategoriaAuditLog.FINANCEIRO,
+      nivel: NivelAuditLog.WARN,
+      mensagem: `Comissão do evento "${evento.nome}" alterada pelo admin: ${
+        anterior === null ? 'a do organizador' : `${anterior}%`
+      } → ${comissaoPercentual === null ? 'a do organizador' : `${comissaoPercentual}%`}`,
+      detalhes: { eventoId: id, anterior, novo: comissaoPercentual },
+    });
+
+    return atualizado;
+  }
+
+  /**
    * Desligar para a venda de todos os combos dele na hora (a compra confere este
    * campo); o que ja foi vendido continua valendo.
    */

@@ -18,6 +18,7 @@ import {
 } from '../generated/prisma/enums';
 import { calcularValoresInscricao } from '../common/calcular-valor-inscricao';
 import { pesoDoItemDeCombo } from '../common/ratear-pagamento';
+import { percentualComissaoDoEvento } from '../common/comissao-do-evento';
 import { CreatePagamentoDto } from './dto/create-pagamento.dto';
 import { EmailService } from '../email/email.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
@@ -353,7 +354,7 @@ export class PagamentoService {
       baseComissaoTotal += valores.baseComissao;
     }
 
-    const comissaoPercentual = Number(evento.organizador?.comissaoPercentual ?? 10);
+    const comissaoPercentual = percentualComissaoDoEvento(evento);
     const comissaoPlataforma = Number(
       (baseComissaoTotal * (comissaoPercentual / 100)).toFixed(2),
     );
@@ -985,7 +986,7 @@ export class PagamentoService {
         }
       }
 
-      const comissaoPercentual = Number(evento.organizador?.comissaoPercentual ?? 10);
+      const comissaoPercentual = percentualComissaoDoEvento(evento);
       // Na cobranca so da taxa o valor total ja e a comissao (mais a tarifa).
       const comissaoPlataforma =
         pagamento.naContaDaPlataforma && pagamento.comissaoPlataforma !== null

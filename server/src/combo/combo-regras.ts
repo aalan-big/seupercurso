@@ -7,10 +7,18 @@ import {
 } from '../common/validators/is-valor-cobravel.validator';
 import { ratearValor } from '../common/ratear-pagamento';
 import { provaJaPassou } from '../common/dia-da-prova';
+import { percentualComissaoDoEvento } from '../common/comissao-do-evento';
 
 export const COMBO_INCLUDE = {
   // So o necessario: o organizador guarda as credenciais do Mercado Pago.
-  organizador: { select: { id: true, status: true, combosLiberados: true } },
+  organizador: {
+    select: {
+      id: true,
+      status: true,
+      combosLiberados: true,
+      comissaoPercentual: true,
+    },
+  },
   etapas: { include: { evento: true }, orderBy: { ordem: 'asc' } },
   opcoes: {
     include: { etapas: { include: { modalidade: true } } },
@@ -59,6 +67,18 @@ export function problemasDoCombo(
     }
   }
 
+  // A cobranca do combo usa a comissao da primeira prova.
+  if (
+    new Set(
+      eventos.map((e) =>
+        percentualComissaoDoEvento({ ...e, organizador: combo.organizador }),
+      ),
+    ).size > 1
+  ) {
+    problemas.push(
+      'As provas do combo precisam ter a mesma comissão do site. Fale com o suporte.',
+    );
+  }
   if (new Set(eventos.map((e) => e.comissaoPagaPeloAtleta)).size > 1) {
     problemas.push(
       'As provas do combo precisam ter a mesma escolha de quem paga a taxa do site.',

@@ -18,6 +18,7 @@ import { AdminService } from './admin.service';
 import { NotificacaoAdminService } from './notificacao-admin.service';
 import { MotivoDto } from './dto/motivo.dto';
 import { ComissaoDto } from './dto/comissao.dto';
+import { ComissaoEventoDto } from './dto/comissao-evento.dto';
 import { LiberarCombosDto } from './dto/liberar-combos.dto';
 import { BloqueioCupomDto } from './dto/bloqueio-cupom.dto';
 import { ImportacaoAtletasConfigDto } from './dto/importacao-atletas-config.dto';
@@ -180,6 +181,12 @@ export class AdminController {
   @Post('eventos/:id/suspender')
   suspenderEvento(@Param('id') id: string, @Body() dto: MotivoDto) {
     return this.adminService.suspenderEvento(id, dto.motivo);
+  }
+
+  @HttpCode(HttpStatus.OK)
+  @Post('eventos/:id/comissao')
+  atualizarComissaoEvento(@Param('id') id: string, @Body() dto: ComissaoEventoDto) {
+    return this.adminService.atualizarComissaoEvento(id, dto.comissaoPercentual);
   }
 
   @HttpCode(HttpStatus.OK)

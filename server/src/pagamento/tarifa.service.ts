@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MetodoPagamento } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
+import { percentualComissaoDoEvento } from '../common/comissao-do-evento';
 
 /** Tarifa cobrada pelo gateway: um percentual sobre a transação mais um valor fixo. */
 export interface TarifaGateway {
@@ -120,12 +121,13 @@ export class TarifaService {
       where: { id: eventoId },
       select: {
         comissaoPagaPeloAtleta: true,
+        comissaoPercentual: true,
         organizador: { select: { comissaoPercentual: true } },
       },
     });
     if (!evento) return null;
 
-    const percentual = Number(evento.organizador?.comissaoPercentual ?? 10);
+    const percentual = percentualComissaoDoEvento(evento);
     const comissao = Number((baseTaxa * (percentual / 100)).toFixed(2));
 
     return dividirComissao(base, comissao, evento.comissaoPagaPeloAtleta);

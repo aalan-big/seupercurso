@@ -26,6 +26,8 @@ export interface EventoAdmin {
   resumoFuncionarios?: { naLista: number; inscritos: number; percentualTravado: boolean }
   // Importar atletas vendidos em outro site: o admin libera evento a evento
   importacaoLiberada?: boolean
+  // Comissao so deste evento; null = a do organizador
+  comissaoPercentual?: string | null
   // So vem no detalhe do evento e na resposta do card de importacao
   atletasImportados?: number
   _count?: { cupons: number }
@@ -41,6 +43,7 @@ export interface EventoAdmin {
   createdAt: string
   organizador: {
     id: string
+    comissaoPercentual?: string
     cliente: {
       usuario: { email: string }
       pf: { nomeCompleto: string } | null
@@ -115,5 +118,13 @@ export function useAdminEventos() {
     })
   }
 
-  return { eventos, fetchLista, buscar, aprovar, rejeitar, suspender, configurarServidorPublico, bloquearCupom, configurarFuncionarios, configurarImportacaoAtletas }
+  /** Null volta a usar a comissao do organizador. */
+  async function atualizarComissaoEvento(id: string, comissaoPercentual: number | null) {
+    return api<EventoAdmin>(`/admin/eventos/${id}/comissao`, {
+      method: 'POST',
+      body: { comissaoPercentual }
+    })
+  }
+
+  return { eventos, fetchLista, buscar, aprovar, rejeitar, suspender, configurarServidorPublico, bloquearCupom, configurarFuncionarios, configurarImportacaoAtletas, atualizarComissaoEvento }
 }

@@ -346,6 +346,9 @@ model Evento {
   /// organizador. Verdadeiro: e somada ao valor pago pelo atleta, como taxa
   /// de servico, e o organizador recebe o preco cheio da inscricao.
   comissaoPagaPeloAtleta  Boolean      @default(false)
+  /// Comissao da plataforma so deste evento, definida pelo admin. Vazio = a do
+  /// organizador (Organizador.comissaoPercentual), como sempre foi.
+  comissaoPercentual      Decimal?     @db.Decimal(5, 2)
   dataInicio              DateTime
   dataFim                 DateTime
   local                   String

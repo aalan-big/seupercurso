@@ -84,6 +84,11 @@ describe('problemasDoCombo', () => {
     expect(problemasDoCombo(combo(), AGORA)).toEqual([]);
   });
 
+  it('a mesma comissao nas provas, propria ou do organizador, nao e problema', () => {
+    const c = comEventos(oros({ comissaoPercentual: '10' }), iguatu());
+    expect(problemasDoCombo(c, AGORA).join(' ')).not.toContain('comissão');
+  });
+
   it('a prova so passa quando o dia dela termina em Brasilia', () => {
     // Gravada como so a data: meia-noite UTC = 21h da vespera em Brasilia.
     const c = comEventos(oros({ dataInicio: new Date('2027-03-14T00:00:00Z') }), iguatu());
@@ -122,6 +127,11 @@ describe('problemasDoCombo', () => {
       'taxa diferente',
       comEventos(oros({ comissaoPagaPeloAtleta: false }), iguatu()),
       'taxa do site',
+    ],
+    [
+      'comissao do site diferente numa prova',
+      comEventos(oros({ comissaoPercentual: '5' }), iguatu()),
+      'mesma comissão',
     ],
     [
       'sem pagamento em comum',

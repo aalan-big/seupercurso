@@ -13,6 +13,7 @@ import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import { PrismaService } from '../prisma/prisma.service';
 import { numeroDoPeito, proximosNumerosPeito } from '../common/numero-peito';
+import { percentualComissaoDoEvento } from '../common/comissao-do-evento';
 import { Prisma } from '../generated/prisma/client';
 import {
   StatusEvento,
@@ -426,7 +427,8 @@ export class OrganizadorService {
   async obterRelatorioFinanceiroEvento(usuarioId: string, eventoId: string) {
     const organizador = await this.getOrganizadorOuFalhar(usuarioId);
     const evento = await this.getEventoDoOrganizadorOuFalhar(organizador.id, eventoId);
-    const percentual = Number(organizador.comissaoPercentual);
+    // O admin pode ter definido uma comissao so para este evento.
+    const percentual = percentualComissaoDoEvento({ ...evento, organizador });
 
     const doEvento = { categoria: { modalidade: { eventoId } } };
     const inscricaoSelect = {

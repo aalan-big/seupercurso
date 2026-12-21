@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ArrowLeft, Ban, FileText, CheckCircle, Landmark, Ticket, BriefcaseBusiness, Lock, FileUp } from 'lucide-vue-next'
+import { ArrowLeft, Ban, FileText, CheckCircle, Landmark, Ticket, BriefcaseBusiness, Lock, FileUp, Percent } from 'lucide-vue-next'
 import type { EventoAdmin } from '../../composables/useAdminEventos'
 
 const route = useRoute()
 const config = useRuntimeConfig()
-const { buscar, aprovar, rejeitar, suspender, configurarServidorPublico, bloquearCupom, configurarFuncionarios, configurarImportacaoAtletas } = useAdminEventos()
+const { buscar, aprovar, rejeitar, suspender, configurarServidorPublico, bloquearCupom, configurarFuncionarios, configurarImportacaoAtletas, atualizarComissaoEvento } = useAdminEventos()
 
 const evento = ref<EventoAdmin | null>(null)
 const carregando = ref(true)
@@ -157,6 +157,50 @@ async function alternarImportacao(liberar: boolean) {
     erro.value = extrairErro(e)
   } finally {
     salvandoImportacao.value = false
+  }
+}
+
+// Comissao so deste evento. Vazio = a do organizador, que vale para todos os
+// eventos dele. Vale para as cobrancas novas; o que ja foi pago nao muda.
+const comissaoOrganizador = computed(() => Number(evento.value?.organizador?.comissaoPercentual ?? 10))
+const comissaoPropria = computed(() =>
+  evento.value?.comissaoPercentual === null || evento.value?.comissaoPercentual === undefined
+    ? null
+    : Number(evento.value.comissaoPercentual)
+)
+const comissaoValendo = computed(() => comissaoPropria.value ?? comissaoOrganizador.value)
+const editandoComissao = ref(false)
+const novaComissao = ref(10)
+const salvandoComissao = ref(false)
+
+function abrirEdicaoComissao() {
+  novaComissao.value = comissaoValendo.value
+  editandoComissao.value = true
+}
+
+async function salvarComissaoEvento(valor: number | null) {
+  if (!evento.value) return
+  if (valor !== null && (!Number.isFinite(valor) || valor < 0 || valor > 100)) {
+    erro.value = 'A comissão deve ser entre 0% e 100%.'
+    return
+  }
+  const pergunta = valor === null
+    ? `Voltar este evento para a comissão do organizador (${comissaoOrganizador.value}%)?`
+    : `Mudar a comissão só deste evento para ${valor}%? Vale para os próximos pagamentos; o que já foi pago não muda.`
+  if (!confirm(pergunta)) return
+  erro.value = ''
+  sucesso.value = ''
+  salvandoComissao.value = true
+  try {
+    evento.value = await atualizarComissaoEvento(route.params.id as string, valor)
+    sucesso.value = valor === null
+      ? `Evento voltou para a comissão do organizador (${comissaoOrganizador.value}%).`
+      : `Comissão deste evento alterada para ${valor}%.`
+    editandoComissao.value = false
+  } catch (e) {
+    erro.value = extrairErro(e)
+  } finally {
+    salvandoComissao.value = false
   }
 }
 
@@ -471,6 +515,75 @@ async function confirmarSuspensao() {
           Na lista do organizador: <span class="text-slate-900">{{ resumoFuncionarios.naLista }}</span> ·
           Inscritos com desconto: <span class="text-slate-900">{{ resumoFuncionarios.inscritos }}</span>
         </p>
+      </div>
+
+      <!-- Comissao so deste evento: so o admin muda -->
+      <div class="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div class="flex items-start gap-3">
+          <Percent :size="24" class="shrink-0 text-slate-600" />
+          <div class="min-w-0 flex-1">
+            <h2 class="text-sm font-bold uppercase tracking-wide text-slate-800">Comissão da plataforma neste evento</h2>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Muda só este evento; os outros eventos do organizador continuam com a comissão dele
+              ({{ comissaoOrganizador }}%). Vale para os próximos pagamentos: o que já foi pago não muda.
+            </p>
+
+            <div v-if="!editandoComissao" class="mt-3 flex flex-wrap items-center gap-3">
+              <span class="text-xl font-black text-slate-900">{{ comissaoValendo }}%</span>
+              <span
+                class="rounded-full px-3 py-1 text-[11px] font-black uppercase tracking-wider"
+                :class="comissaoPropria === null ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-800 border border-amber-300'"
+              >
+                {{ comissaoPropria === null ? 'A do organizador' : 'Só deste evento' }}
+              </span>
+              <button
+                type="button"
+                class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-slate-600 transition hover:bg-slate-100"
+                @click="abrirEdicaoComissao"
+              >
+                Alterar
+              </button>
+              <button
+                v-if="comissaoPropria !== null"
+                type="button"
+                :disabled="salvandoComissao"
+                class="rounded-lg px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-slate-500 hover:bg-slate-100 disabled:opacity-50"
+                @click="salvarComissaoEvento(null)"
+              >
+                Voltar para a do organizador
+              </button>
+            </div>
+
+            <div v-else class="mt-3 flex flex-wrap items-center gap-2">
+              <div class="relative">
+                <input
+                  v-model.number="novaComissao"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  class="w-28 rounded-lg border border-slate-300 py-1.5 pl-3 pr-7 text-sm font-bold focus:border-warning focus:outline-none focus:ring-2 focus:ring-warning/30"
+                />
+                <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">%</span>
+              </div>
+              <button
+                type="button"
+                :disabled="salvandoComissao"
+                class="rounded-lg bg-accent px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-white transition hover:brightness-95 disabled:opacity-50"
+                @click="salvarComissaoEvento(novaComissao)"
+              >
+                {{ salvandoComissao ? 'Salvando...' : 'Salvar' }}
+              </button>
+              <button
+                type="button"
+                class="rounded-lg px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-slate-500 hover:bg-slate-100"
+                @click="editandoComissao = false"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Importar atletas vendidos em outro site: so o admin libera -->
