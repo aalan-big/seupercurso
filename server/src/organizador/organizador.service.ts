@@ -12,6 +12,7 @@ import * as bcrypt from 'bcrypt';
 import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import { PrismaService } from '../prisma/prisma.service';
+import { numeroDoPeito, proximosNumerosPeito } from '../common/numero-peito';
 import { Prisma } from '../generated/prisma/client';
 import {
   StatusEvento,
@@ -1515,26 +1516,42 @@ export class OrganizadorService {
         categoria: { modalidade: { eventoId } },
         numeroPeito: { not: null },
       },
-      select: { numeroPeito: true },
+      select: { id: true, numeroPeito: true, status: true },
     });
 
-    let maxNum = 0;
-    for (const item of comNumero) {
-      if (!item.numeroPeito) continue;
-      const num = parseInt(item.numeroPeito.replace(/\D/g, ''), 10);
-      if (!isNaN(num) && num > maxNum) {
-        maxNum = num;
-      }
+    // Quem cancelou ou expirou libera o numero para o proximo inscrito.
+    const liberou = (status: StatusInscricao) =>
+      status === StatusInscricao.CANCELADA || status === StatusInscricao.EXPIRADA;
+    const novos = proximosNumerosPeito(
+      comNumero.map((i) => ({
+        numeroPeito: i.numeroPeito,
+        ativa: !liberou(i.status),
+      })),
+      semNumero.length,
+    );
+
+    // O numero reaproveitado sai da inscricao cancelada: se ela for reativada,
+    // ganha um numero novo em vez de repetir o de outro atleta.
+    const reaproveitados = new Set(novos);
+    const deCancelados = comNumero
+      .filter((i) => liberou(i.status))
+      .filter((i) => {
+        const n = numeroDoPeito(i.numeroPeito);
+        return n !== null && reaproveitados.has(n);
+      })
+      .map((i) => i.id);
+    if (deCancelados.length > 0) {
+      await this.prisma.inscricao.updateMany({
+        where: { id: { in: deCancelados } },
+        data: { numeroPeito: null },
+      });
     }
 
-    let proximoNumero = maxNum > 0 ? maxNum + 1 : 1;
-
-    for (const inscricao of semNumero) {
+    for (const [n, inscricao] of semNumero.entries()) {
       await this.prisma.inscricao.update({
         where: { id: inscricao.id },
-        data: { numeroPeito: String(proximoNumero) },
+        data: { numeroPeito: String(novos[n]) },
       });
-      proximoNumero++;
     }
   }
 
@@ -3090,6 +3107,18 @@ export class OrganizadorService {
       proximoNumero++;
       totalNumerados++;
     }
+
+    // Numero antigo de quem cancelou ou expirou ja pode estar com outro atleta
+    // nesta sequencia: se a inscricao for reativada, ganha um numero novo.
+    await this.prisma.inscricao.updateMany({
+      where: {
+        categoria: { modalidade: { eventoId } },
+        status: { in: [StatusInscricao.CANCELADA, StatusInscricao.EXPIRADA] },
+        numeroPeito: { not: null },
+        importacaoId: null,
+      },
+      data: { numeroPeito: null },
+    });
 
     return { totalNumerados, numeroInicial, numeroFinal: proximoNumero - 1 };
   }

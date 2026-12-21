@@ -398,6 +398,52 @@ describe('OrganizadorService', () => {
     });
   });
 
+  describe('numero de peito automatico', () => {
+    it('reaproveita o numero de quem cancelou e tira o numero da inscricao cancelada', async () => {
+      prisma.inscricao.findMany = jest
+        .fn()
+        // Confirmada ainda sem numero.
+        .mockResolvedValueOnce([{ id: 'nova' }])
+        // Ja numeradas no evento: o 2 cancelou.
+        .mockResolvedValueOnce([
+          { id: 'a', numeroPeito: '1', status: 'CONFIRMADA' },
+          { id: 'b', numeroPeito: '2', status: 'CANCELADA' },
+          { id: 'c', numeroPeito: '3', status: 'CONFIRMADA' },
+        ]);
+      prisma.inscricao.updateMany = jest.fn();
+
+      await (service as any).autoAtribuirNumerosPeito('evento-1');
+
+      expect(prisma.inscricao.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['b'] } },
+        data: { numeroPeito: null },
+      });
+      expect(prisma.inscricao.update).toHaveBeenCalledWith({
+        where: { id: 'nova' },
+        data: { numeroPeito: '2' },
+      });
+    });
+
+    it('sem desistencia, segue depois do maior e nao mexe em ninguem', async () => {
+      prisma.inscricao.findMany = jest
+        .fn()
+        .mockResolvedValueOnce([{ id: 'nova' }])
+        .mockResolvedValueOnce([
+          { id: 'a', numeroPeito: '1', status: 'CONFIRMADA' },
+          { id: 'b', numeroPeito: '2', status: 'CONFIRMADA' },
+        ]);
+      prisma.inscricao.updateMany = jest.fn();
+
+      await (service as any).autoAtribuirNumerosPeito('evento-1');
+
+      expect(prisma.inscricao.updateMany).not.toHaveBeenCalled();
+      expect(prisma.inscricao.update).toHaveBeenCalledWith({
+        where: { id: 'nova' },
+        data: { numeroPeito: '3' },
+      });
+    });
+  });
+
   describe('obterRelatorioFinanceiroEvento', () => {
     const insc = (nome: string, evento = eventoId) => ({
       atletaNome: nome,
