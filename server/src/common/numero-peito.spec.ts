@@ -1,7 +1,10 @@
 import { proximosNumerosPeito } from './numero-peito';
 
 const ativa = (n: number | string) => ({ numeroPeito: String(n), ativa: true });
-const cancelada = (n: number | string) => ({ numeroPeito: String(n), ativa: false });
+const cancelada = (n: number | string) => ({
+  numeroPeito: String(n),
+  ativa: false,
+});
 const faixa = (de: number, ate: number) =>
   Array.from({ length: ate - de + 1 }, (_, i) => de + i);
 
@@ -23,29 +26,58 @@ describe('proximosNumerosPeito', () => {
   });
 
   it('respeita onde o organizador comecou (101) e nao desce para numeros nunca usados', () => {
-    expect(proximosNumerosPeito([ativa(101), ativa(102), cancelada(103), ativa(104)], 2)).toEqual([
-      103, 105,
-    ]);
+    expect(
+      proximosNumerosPeito(
+        [ativa(101), ativa(102), cancelada(103), ativa(104)],
+        2,
+      ),
+    ).toEqual([103, 105]);
   });
 
   it('o primeiro da sequencia cancelado tambem volta', () => {
-    expect(proximosNumerosPeito([cancelada(101), ativa(102), ativa(103)], 2)).toEqual([101, 104]);
+    expect(
+      proximosNumerosPeito([cancelada(101), ativa(102), ativa(103)], 2),
+    ).toEqual([101, 104]);
   });
 
-  it('todos cancelados: recomeca do menor', () => {
-    expect(proximosNumerosPeito([cancelada(101), cancelada(102)], 1)).toEqual([101]);
+  it('todos cancelados: usa os deles e segue depois do maior', () => {
+    expect(proximosNumerosPeito([cancelada(101), cancelada(102)], 3)).toEqual([
+      101, 102, 103,
+    ]);
+  });
+
+  it('buraco que ninguem usou nao e preenchido (faixa reservada, elite)', () => {
+    // Organizador deu o 1 para a elite e numerou o resto de 101 a 103.
+    expect(
+      proximosNumerosPeito([ativa(1), ativa(101), ativa(102), ativa(103)], 2),
+    ).toEqual([104, 105]);
+  });
+
+  it('numero liberado acima do maior ativo vem primeiro, sem repetir depois', () => {
+    expect(proximosNumerosPeito([ativa(1), ativa(2), cancelada(3)], 2)).toEqual(
+      [3, 4],
+    );
   });
 
   it('numero que alguem ativo ainda usa nunca se repete, mesmo se um cancelado tinha o mesmo', () => {
-    expect(proximosNumerosPeito([ativa(1), cancelada(1), ativa(2)], 1)).toEqual([3]);
+    expect(proximosNumerosPeito([ativa(1), cancelada(1), ativa(2)], 1)).toEqual(
+      [3],
+    );
   });
 
   it('le os numeros como sempre: "007" e "A12" valem 7 e 12; vazio ou zero nao conta', () => {
     expect(
       proximosNumerosPeito(
-        [ativa('005'), ativa('006'), ativa('007'), ativa('A12'), { numeroPeito: '0', ativa: true }],
+        [
+          ativa('005'),
+          ativa('006'),
+          ativa('007'),
+          ativa('A12'),
+          { numeroPeito: '0', ativa: true },
+        ],
         3,
       ),
-    ).toEqual([8, 9, 10]);
+      // Sem cancelados: segue do maior (12), como sempre.
+    ).toEqual([13, 14, 15]);
   });
 });

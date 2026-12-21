@@ -154,14 +154,29 @@ export class TarifaService {
       parcelas,
       percentualCartao,
     );
-    const tarifa = comTarifa - valorAntesDaTarifa;
+    // O organizador assume so a tarifa normal (PIX ou cartao a vista).
+    const tarifaAVista =
+      this.calcularValorCobrado(valorAntesDaTarifa, metodo, 1, percentualCartao) -
+      valorAntesDaTarifa;
     const organizadorPaga =
       !this.tarifaPagaPeloAtleta() &&
       repasseOrganizador !== undefined &&
       repasseOrganizador > 0 &&
       // A tarifa com gross-up e um pouco maior que a real: margem a favor.
-      repasseOrganizador >= tarifa;
-    return organizadorPaga ? Number(valorAntesDaTarifa.toFixed(2)) : comTarifa;
+      repasseOrganizador >= tarifaAVista;
+    if (!organizadorPaga) return comTarifa;
+
+    // O acrescimo por parcela, se um dia for configurado, continua com quem
+    // parcela: senao 5x sairia inteiro do repasse do organizador.
+    const tabela = this.obterTabela(percentualCartao);
+    const extraParcelas =
+      metodo === MetodoPagamento.CARTAO_CREDITO
+        ? tabela.cartaoPercentualPorParcela * Math.max(0, parcelas - 1)
+        : 0;
+    if (extraParcelas <= 0 || extraParcelas >= 1) {
+      return Number(valorAntesDaTarifa.toFixed(2));
+    }
+    return Number((valorAntesDaTarifa / (1 - extraParcelas)).toFixed(2));
   }
 
   private tarifaPagaPeloAtleta(): boolean {

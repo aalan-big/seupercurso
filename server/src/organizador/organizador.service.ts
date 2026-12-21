@@ -1518,16 +1518,19 @@ export class OrganizadorService {
         categoria: { modalidade: { eventoId } },
         numeroPeito: { not: null },
       },
-      select: { id: true, numeroPeito: true, status: true },
+      select: { id: true, numeroPeito: true, status: true, kitEntregueEm: true },
     });
 
-    // Quem cancelou ou expirou libera o numero para o proximo inscrito.
-    const liberou = (status: StatusInscricao) =>
-      status === StatusInscricao.CANCELADA || status === StatusInscricao.EXPIRADA;
+    // Quem cancelou ou expirou libera o numero para o proximo inscrito. Se ja
+    // retirou o kit, o peito fisico esta com ele: o numero continua preso.
+    const liberou = (i: { status: StatusInscricao; kitEntregueEm: Date | null }) =>
+      (i.status === StatusInscricao.CANCELADA ||
+        i.status === StatusInscricao.EXPIRADA) &&
+      !i.kitEntregueEm;
     const novos = proximosNumerosPeito(
       comNumero.map((i) => ({
         numeroPeito: i.numeroPeito,
-        ativa: !liberou(i.status),
+        ativa: !liberou(i),
       })),
       semNumero.length,
     );
@@ -1536,7 +1539,7 @@ export class OrganizadorService {
     // ganha um numero novo em vez de repetir o de outro atleta.
     const reaproveitados = new Set(novos);
     const deCancelados = comNumero
-      .filter((i) => liberou(i.status))
+      .filter((i) => liberou(i))
       .filter((i) => {
         const n = numeroDoPeito(i.numeroPeito);
         return n !== null && reaproveitados.has(n);
@@ -1795,10 +1798,20 @@ export class OrganizadorService {
         // Confirmar leva junto so as provas que esperam o pagamento. Uma
         // cancelada (talvez estornada) ou expirada voltaria a ocupar vaga sem
         // ninguem conferir: reativar e coisa de fazer nela, uma por uma.
+        // Cancelar leva todas as que ainda nao estao canceladas. Qualquer outra
+        // mudanca deixa de fora as canceladas e expiradas, pelo mesmo motivo.
         status:
           status === StatusInscricao.CONFIRMADA
             ? StatusInscricao.PENDENTE_PAGAMENTO
-            : { not: status },
+            : status === StatusInscricao.CANCELADA
+              ? { not: status }
+              : {
+                  notIn: [
+                    status,
+                    StatusInscricao.CANCELADA,
+                    StatusInscricao.EXPIRADA,
+                  ],
+                },
         comboItem: { compraId: inscricao.comboItem.compraId },
       },
       include: {
@@ -2591,6 +2604,19 @@ export class OrganizadorService {
     await this.getEventoDoOrganizadorOuFalhar(organizador.id, eventoId);
     await this.getModalidadeDoEventoOuFalhar(eventoId, modalidadeId);
 
+    // O banco apagaria a distancia de dentro do combo sem avisar, e a opcao
+    // sumiria da venda. Quem decide e o organizador, no combo.
+    const emCombo = await this.prisma.comboOpcaoEtapa.findMany({
+      where: { modalidadeId },
+      select: { opcao: { select: { combo: { select: { nome: true } } } } },
+    });
+    if (emCombo.length > 0) {
+      const nomes = [...new Set(emCombo.map((c) => c.opcao.combo.nome))];
+      throw new BadRequestException(
+        `Esta distância está no combo ${nomes.map((n) => `"${n}"`).join(', ')}. Tire a distância do combo antes de removê-la.`,
+      );
+    }
+
     // Tudo ou nada: com inscricao na modalidade a exclusao falha, e antes os
     // precos ja tinham sido apagados — a modalidade seguia no ar sem preco.
     try {
@@ -3118,6 +3144,8 @@ export class OrganizadorService {
         status: { in: [StatusInscricao.CANCELADA, StatusInscricao.EXPIRADA] },
         numeroPeito: { not: null },
         importacaoId: null,
+        // Quem retirou o kit fica com o numero do peito que levou.
+        kitEntregueEm: null,
       },
       data: { numeroPeito: null },
     });

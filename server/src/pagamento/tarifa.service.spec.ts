@@ -157,6 +157,18 @@ describe('calcularValorDoAtleta: quem paga a tarifa do gateway', () => {
     expect(antiga.calcularOpcoesParcelamento(110, undefined, 100)[0].total).toBeGreaterThan(110);
   });
 
+  it('acrescimo por parcela, se configurado, continua com quem parcela', () => {
+    const comParcela = comConfig({ TARIFA_CARTAO_PERCENTUAL_PARCELA: '0.02' });
+    // 1x: nada a mais para o atleta.
+    expect(comParcela.calcularValorDoAtleta(110, 100, MetodoPagamento.CARTAO_CREDITO, 1)).toBe(110);
+    // 3x: o atleta paga so os 2 x 2% das parcelas extras; a tarifa base e do organizador.
+    expect(comParcela.calcularValorDoAtleta(110, 100, MetodoPagamento.CARTAO_CREDITO, 3)).toBe(
+      Number((110 / (1 - 0.04)).toFixed(2)),
+    );
+    // PIX nao tem parcela.
+    expect(comParcela.calcularValorDoAtleta(110, 100, MetodoPagamento.PIX)).toBe(110);
+  });
+
   it('parcelamento mostra o mesmo valor que a cobranca vai usar', () => {
     const opcoes = nova.calcularOpcoesParcelamento(110, undefined, 100);
     expect(opcoes.map((o) => o.total)).toEqual(opcoes.map(() => 110));

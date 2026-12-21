@@ -264,8 +264,16 @@ export class ComboVitrineService {
       select: { id: true },
     });
     for (const { id } of semCategoria) {
-      await this.prisma.categoria.create({
-        data: { modalidadeId: id, nome: 'Geral', genero: 'LIVRE', pcd: false },
+      // Dois visitantes abrindo o combo juntos criavam duas "Geral". Com a
+      // trava, o segundo espera e ja encontra a categoria do primeiro.
+      await this.prisma.$transaction(async (tx) => {
+        const chave = `categoria-padrao:${id}`;
+        await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${chave}))) AS trava`;
+        const existentes = await tx.categoria.count({ where: { modalidadeId: id } });
+        if (existentes > 0) return;
+        await tx.categoria.create({
+          data: { modalidadeId: id, nome: 'Geral', genero: 'LIVRE', pcd: false },
+        });
       });
     }
   }

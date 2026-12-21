@@ -255,3 +255,72 @@ describe('AdminService.configurarFuncionarios', () => {
     );
   });
 });
+
+describe('AdminService.atualizarComissaoEvento', () => {
+  let service: AdminService;
+  let prisma: any;
+  let auditLog: { log: jest.Mock };
+
+  const combo = (outra: string | null) => ({
+    nome: 'Garapa',
+    organizador: { comissaoPercentual: '10' },
+    etapas: [
+      { evento: { id: 'oros', nome: 'Orós', comissaoPercentual: null } },
+      { evento: { id: 'iguatu', nome: 'Iguatu', comissaoPercentual: outra } },
+    ],
+  });
+
+  beforeEach(async () => {
+    prisma = {
+      evento: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'oros', nome: 'Orós', comissaoPercentual: null }),
+        updateMany: jest.fn(),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'oros' }),
+      },
+      combo: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    auditLog = { log: jest.fn() };
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        AdminService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: OrganizadorService, useValue: {} },
+        { provide: AuditLogService, useValue: auditLog },
+      ],
+    }).compile();
+    service = moduleRef.get(AdminService);
+  });
+
+  it('evento fora de combo: muda so ele e registra no log', async () => {
+    await service.atualizarComissaoEvento('oros', 5);
+    expect(prisma.evento.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['oros'] } },
+      data: { comissaoPercentual: 5 },
+    });
+    expect(auditLog.log).toHaveBeenCalled();
+  });
+
+  it('evento num combo ligado: pergunta antes e nao muda nada', async () => {
+    prisma.combo.findMany.mockResolvedValue([combo(null)]);
+    await expect(service.atualizarComissaoEvento('oros', 5)).rejects.toThrow(ConflictException);
+    expect(prisma.evento.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('confirmado: leva a mesma comissao para as outras provas do combo', async () => {
+    prisma.combo.findMany.mockResolvedValue([combo(null)]);
+    await service.atualizarComissaoEvento('oros', 5, true);
+    expect(prisma.evento.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['oros', 'iguatu'] } },
+      data: { comissaoPercentual: 5 },
+    });
+  });
+
+  it('as outras provas ja tem a mesma comissao: nao pergunta', async () => {
+    prisma.combo.findMany.mockResolvedValue([combo('5')]);
+    await service.atualizarComissaoEvento('oros', 5);
+    expect(prisma.evento.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['oros'] } },
+      data: { comissaoPercentual: 5 },
+    });
+  });
+});

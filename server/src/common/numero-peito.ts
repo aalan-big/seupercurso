@@ -2,11 +2,14 @@
  * Numeros de peito para quem ainda nao tem. Antes a conta era "maior numero do
  * evento + 1", contando o de quem cancelou: com 250 vagas, 10 desistencias e 10
  * novas inscricoes, a numeracao ia ate 260. Agora o numero de quem cancelou ou
- * expirou volta a ficar livre, e os buracos sao preenchidos primeiro.
+ * expirou volta para o proximo inscrito; acabados esses, segue do maior.
  *
- * - `ativa`: a inscricao segura o numero (nao esta cancelada nem expirada).
- * - A numeracao comeca onde o organizador comecou (ex.: 101): nunca desce para
- *   numeros que ninguem usou.
+ * So reaproveita numero que foi de uma inscricao cancelada. Buraco que ninguem
+ * usou fica como esta: pode ser uma faixa reservada pelo organizador (elite,
+ * numeros de outro site).
+ *
+ * - `ativa`: a inscricao segura o numero. Quem chama decide: cancelada que ja
+ *   retirou o kit continua com o peito fisico, entao conta como ativa.
  */
 export function proximosNumerosPeito(
   existentes: Array<{ numeroPeito: string | null; ativa: boolean }>,
@@ -20,20 +23,22 @@ export function proximosNumerosPeito(
     (e.ativa ? ocupados : liberados).add(n);
   }
 
-  let inicio: number;
-  if (ocupados.size > 0) {
-    inicio = Math.min(...ocupados);
-    // O primeiro numero da sequencia tambem pode ter sido liberado.
-    while (inicio > 1 && liberados.has(inicio - 1)) inicio--;
-  } else if (liberados.size > 0) {
-    inicio = Math.min(...liberados);
-  } else {
-    inicio = 1;
-  }
-
   const novos: number[] = [];
-  for (let n = inicio; novos.length < quantidade; n++) {
-    if (!ocupados.has(n)) novos.push(n);
+  const usados = new Set<number>();
+  // Primeiro os numeros de quem cancelou, do menor para o maior.
+  for (const n of [...liberados].sort((a, b) => a - b)) {
+    if (novos.length >= quantidade) break;
+    if (ocupados.has(n)) continue;
+    novos.push(n);
+    usados.add(n);
+  }
+  // Depois, do maior numero do evento em diante, como sempre foi. Aqui todos
+  // os liberados ja foram usados, entao nenhum fica para tras.
+  const todos = [...ocupados, ...liberados];
+  let n = todos.length > 0 ? Math.max(...todos) + 1 : 1;
+  while (novos.length < quantidade) {
+    if (!ocupados.has(n) && !usados.has(n)) novos.push(n);
+    n++;
   }
   return novos;
 }

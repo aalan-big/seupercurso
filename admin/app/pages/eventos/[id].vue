@@ -192,7 +192,19 @@ async function salvarComissaoEvento(valor: number | null) {
   sucesso.value = ''
   salvandoComissao.value = true
   try {
-    evento.value = await atualizarComissaoEvento(route.params.id as string, valor)
+    try {
+      evento.value = await atualizarComissaoEvento(route.params.id as string, valor)
+    } catch (e) {
+      // Evento num combo ligado: o servidor pergunta se leva a mesma comissao
+      // para as outras provas, senao o combo para de vender.
+      const dados = (e as { data?: { combo?: boolean; message?: string } })?.data
+      if (!dados?.combo) throw e
+      if (!confirm(dados.message || 'Aplicar a mesma comissão nas outras provas do combo?')) {
+        erro.value = 'Nada foi alterado: o evento está num combo ligado e as provas precisam ter a mesma comissão.'
+        return
+      }
+      evento.value = await atualizarComissaoEvento(route.params.id as string, valor, true)
+    }
     sucesso.value = valor === null
       ? `Evento voltou para a comissão do organizador (${comissaoOrganizador.value}%).`
       : `Comissão deste evento alterada para ${valor}%.`

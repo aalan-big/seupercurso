@@ -186,7 +186,11 @@ export class AdminController {
   @HttpCode(HttpStatus.OK)
   @Post('eventos/:id/comissao')
   atualizarComissaoEvento(@Param('id') id: string, @Body() dto: ComissaoEventoDto) {
-    return this.adminService.atualizarComissaoEvento(id, dto.comissaoPercentual);
+    return this.adminService.atualizarComissaoEvento(
+      id,
+      dto.comissaoPercentual,
+      dto.aplicarNoCombo === true,
+    );
   }
 
   @HttpCode(HttpStatus.OK)

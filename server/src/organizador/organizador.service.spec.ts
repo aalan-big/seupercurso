@@ -135,6 +135,7 @@ describe('OrganizadorService', () => {
       };
       prisma.loteModalidadePreco = { deleteMany: jest.fn().mockReturnValue('op-delete-precos') };
       prisma.categoria.deleteMany = jest.fn().mockReturnValue('op-delete-categorias');
+      prisma.comboOpcaoEtapa = { findMany: jest.fn().mockResolvedValue([]) };
       prisma.$transaction = jest.fn();
     });
 
@@ -168,6 +169,21 @@ describe('OrganizadorService', () => {
         'op-delete-categorias',
         'op-delete-modalidade',
       ]);
+    });
+  });
+
+  describe('remover modalidade que esta num combo', () => {
+    it('recusa e nao apaga nada', async () => {
+      prisma.modalidade = { findUnique: jest.fn().mockResolvedValue({ id: 'mod-1', eventoId }) };
+      prisma.comboOpcaoEtapa = {
+        findMany: jest.fn().mockResolvedValue([{ opcao: { combo: { nome: 'Garapa' } } }]),
+      };
+      prisma.$transaction = jest.fn();
+
+      await expect(service.removerModalidade(usuarioId, eventoId, 'mod-1')).rejects.toThrow(
+        'combo "Garapa"',
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
     });
   });
 
@@ -334,6 +350,17 @@ describe('OrganizadorService', () => {
         expect(prisma.inscricao.updateMany).not.toHaveBeenCalled();
       });
 
+      it('voltar todas para pendente nao reativa prova cancelada ou expirada', async () => {
+        prisma.inscricao.findMany.mockResolvedValue([]);
+        await service.atualizarInscricao(usuarioId, 'inscricao-1', {
+          status: 'PENDENTE_PAGAMENTO' as any,
+          todasDoCombo: true,
+        });
+        expect(prisma.inscricao.findMany.mock.calls[0][0].where.status).toEqual({
+          notIn: ['PENDENTE_PAGAMENTO', 'CANCELADA', 'EXPIRADA'],
+        });
+      });
+
       it('cancelar todas continua pegando qualquer outra que nao esteja cancelada', async () => {
         await cancelar(true);
         expect(prisma.inscricao.findMany.mock.calls[0][0].where.status).toEqual({
@@ -421,6 +448,25 @@ describe('OrganizadorService', () => {
       expect(prisma.inscricao.update).toHaveBeenCalledWith({
         where: { id: 'nova' },
         data: { numeroPeito: '2' },
+      });
+    });
+
+    it('cancelado que ja retirou o kit continua com o numero', async () => {
+      prisma.inscricao.findMany = jest
+        .fn()
+        .mockResolvedValueOnce([{ id: 'nova' }])
+        .mockResolvedValueOnce([
+          { id: 'a', numeroPeito: '1', status: 'CONFIRMADA', kitEntregueEm: null },
+          { id: 'b', numeroPeito: '2', status: 'CANCELADA', kitEntregueEm: new Date() },
+        ]);
+      prisma.inscricao.updateMany = jest.fn();
+
+      await (service as any).autoAtribuirNumerosPeito('evento-1');
+
+      expect(prisma.inscricao.updateMany).not.toHaveBeenCalled();
+      expect(prisma.inscricao.update).toHaveBeenCalledWith({
+        where: { id: 'nova' },
+        data: { numeroPeito: '3' },
       });
     });
 

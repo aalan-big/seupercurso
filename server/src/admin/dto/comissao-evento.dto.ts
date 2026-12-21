@@ -1,4 +1,4 @@
-import { IsNumber, Max, Min, ValidateIf } from 'class-validator';
+import { IsBoolean, IsNumber, IsOptional, Max, Min, ValidateIf } from 'class-validator';
 
 export class ComissaoEventoDto {
   /** Null volta a usar a comissao do organizador. */
@@ -7,4 +7,9 @@ export class ComissaoEventoDto {
   @Min(0)
   @Max(100)
   comissaoPercentual: number | null;
+
+  /** Levar a mesma comissao as outras provas de um combo ligado. */
+  @IsOptional()
+  @IsBoolean()
+  aplicarNoCombo?: boolean;
 }

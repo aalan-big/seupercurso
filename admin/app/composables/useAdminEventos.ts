@@ -119,10 +119,10 @@ export function useAdminEventos() {
   }
 
   /** Null volta a usar a comissao do organizador. */
-  async function atualizarComissaoEvento(id: string, comissaoPercentual: number | null) {
+  async function atualizarComissaoEvento(id: string, comissaoPercentual: number | null, aplicarNoCombo = false) {
     return api<EventoAdmin>(`/admin/eventos/${id}/comissao`, {
       method: 'POST',
-      body: { comissaoPercentual }
+      body: { comissaoPercentual, aplicarNoCombo }
     })
   }
 

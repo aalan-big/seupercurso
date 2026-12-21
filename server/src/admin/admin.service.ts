@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { percentualComissaoDoEvento } from '../common/comissao-do-evento';
 import * as bcrypt from 'bcrypt';
 import { randomInt } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -161,14 +162,61 @@ export class AdminService {
    * Comissao de um evento so. As cobrancas novas ja saem com ela; o que foi
    * pago fica com a comissao gravada na hora. Null volta a do organizador.
    */
-  async atualizarComissaoEvento(id: string, comissaoPercentual: number | null) {
+  async atualizarComissaoEvento(
+    id: string,
+    comissaoPercentual: number | null,
+    aplicarNoCombo = false,
+  ) {
     const evento = await this.getEventoOuFalhar(id);
     const anterior =
       evento.comissaoPercentual === null ? null : Number(evento.comissaoPercentual);
 
-    const atualizado = await this.prisma.evento.update({
-      where: { id },
+    // O combo cobra com a comissao da primeira prova e para de vender se as
+    // provas tiverem comissoes diferentes. Com um combo ligado, o admin decide
+    // levar a mesma comissao para as outras provas dele.
+    const combos = await this.prisma.combo.findMany({
+      where: { ativo: true, etapas: { some: { eventoId: id } } },
+      select: {
+        nome: true,
+        organizador: { select: { comissaoPercentual: true } },
+        etapas: {
+          select: {
+            evento: {
+              select: { id: true, nome: true, comissaoPercentual: true },
+            },
+          },
+        },
+      },
+    });
+    const novaEfetiva = (organizador: { comissaoPercentual: unknown }) =>
+      comissaoPercentual ?? Number(organizador.comissaoPercentual);
+    const outras = new Map<string, string>();
+    for (const combo of combos) {
+      for (const { evento: e } of combo.etapas) {
+        if (e.id === id) continue;
+        const dela = percentualComissaoDoEvento({ ...e, organizador: combo.organizador });
+        if (dela !== novaEfetiva(combo.organizador)) outras.set(e.id, e.nome);
+      }
+    }
+    if (outras.size > 0 && !aplicarNoCombo) {
+      throw new ConflictException({
+        message: `Este evento está no combo ${combos
+          .map((c) => `"${c.nome}"`)
+          .join(', ')}, que está ligado. Com comissões diferentes o combo para de vender. Aplicar a mesma comissão também em: ${[
+          ...outras.values(),
+        ].join(', ')}?`,
+        combo: true,
+        outrosEventos: [...outras.values()],
+      });
+    }
+
+    const ids = [id, ...outras.keys()];
+    await this.prisma.evento.updateMany({
+      where: { id: { in: ids } },
       data: { comissaoPercentual },
+    });
+    const atualizado = await this.prisma.evento.findUniqueOrThrow({
+      where: { id },
       include: EVENTO_INCLUDE,
     });
 
@@ -177,8 +225,10 @@ export class AdminService {
       nivel: NivelAuditLog.WARN,
       mensagem: `Comissão do evento "${evento.nome}" alterada pelo admin: ${
         anterior === null ? 'a do organizador' : `${anterior}%`
-      } → ${comissaoPercentual === null ? 'a do organizador' : `${comissaoPercentual}%`}`,
-      detalhes: { eventoId: id, anterior, novo: comissaoPercentual },
+      } → ${comissaoPercentual === null ? 'a do organizador' : `${comissaoPercentual}%`}${
+        outras.size ? ` (também em ${[...outras.values()].join(', ')}, do mesmo combo)` : ''
+      }`,
+      detalhes: { eventoId: id, anterior, novo: comissaoPercentual, mesmoComboIds: [...outras.keys()] },
     });
 
     return atualizado;

@@ -98,6 +98,35 @@ describe('ComboVitrineService', () => {
     expect([r.aceitaPix, r.aceitaCartao]).toEqual([true, false]);
   });
 
+  it('distancia sem categoria ganha uma "Geral" so, mesmo com dois visitantes juntos', async () => {
+    prisma.modalidade.findMany.mockResolvedValue([{ id: 'curta-oros' }]);
+    // O primeiro cria; o segundo, depois da trava, ja encontra a categoria.
+    let criadas = 0;
+    const tx = {
+      $queryRaw: jest.fn(),
+      categoria: {
+        count: jest.fn(() => Promise.resolve(criadas)),
+        create: jest.fn(() => {
+          criadas++;
+          return Promise.resolve({});
+        }),
+      },
+    };
+    // Como a trava do banco: uma transacao de cada vez.
+    let fila: Promise<unknown> = Promise.resolve();
+    prisma.$transaction = jest.fn((fn: any) => {
+      const vez = fila.then(() => fn(tx));
+      fila = vez.catch(() => undefined);
+      return vez;
+    });
+
+    await Promise.all([service.detalhar('combo-1'), service.detalhar('combo-1')]);
+
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(tx.categoria.create).toHaveBeenCalledTimes(1);
+    expect(prisma.categoria.create).not.toHaveBeenCalled();
+  });
+
   it('nao entrega dado interno do evento nem quantidade de inscritos', async () => {
     const texto = JSON.stringify(await service.detalhar('combo-1'));
     expect(texto).not.toMatch(/segredo|organizador|capacidade|_count/);
