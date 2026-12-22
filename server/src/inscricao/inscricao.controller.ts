@@ -16,6 +16,10 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname, join } from 'path';
 import { existsSync, mkdirSync } from 'fs';
+import {
+  confirmarImagemOuPdf,
+  filtroImagemPdfOuGenerico,
+} from '../common/documento-upload';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import {
   CurrentUser,
@@ -101,20 +105,14 @@ export class InscricaoController {
         },
       }),
       limits: { fileSize: 25 * 1024 * 1024 },
-      fileFilter: (_req, file, callback) => {
-        if (!file.mimetype.startsWith('image/') && file.mimetype !== 'application/pdf') {
-          callback(new BadRequestException('Envie uma imagem ou um PDF.'), false);
-          return;
-        }
-        callback(null, true);
-      },
+      fileFilter: filtroImagemPdfOuGenerico,
     }),
   )
   uploadDocumentoIdoso(@UploadedFile() file?: Express.Multer.File) {
     if (!file) {
       throw new BadRequestException('Nenhum arquivo enviado.');
     }
-    return { url: `/uploads/documentos/${file.filename}` };
+    return { url: `/uploads/documentos/${confirmarImagemOuPdf(file)}` };
   }
 
   @UseGuards(JwtAuthGuard)

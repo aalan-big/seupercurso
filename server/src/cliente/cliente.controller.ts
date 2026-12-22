@@ -14,6 +14,10 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
+import {
+  confirmarImagemOuPdf,
+  filtroImagemPdfOuGenerico,
+} from '../common/documento-upload';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import {
   CurrentUser,
@@ -58,13 +62,7 @@ export class ClienteController {
         },
       }),
       limits: { fileSize: 10 * 1024 * 1024 },
-      fileFilter: (_req, file, callback) => {
-        if (!file.mimetype.startsWith('image/') && file.mimetype !== 'application/pdf') {
-          callback(new BadRequestException('Envie uma imagem ou um PDF.'), false);
-          return;
-        }
-        callback(null, true);
-      },
+      fileFilter: filtroImagemPdfOuGenerico,
     }),
   )
   solicitarAlteracaoDocumento(
@@ -81,7 +79,7 @@ export class ClienteController {
     return this.alteracaoDocumentoService.solicitar(
       user.userId,
       dto.documentoNovo,
-      `/uploads/documentos/${file.filename}`,
+      `/uploads/documentos/${confirmarImagemOuPdf(file)}`,
       dto.motivo,
     );
   }
@@ -189,16 +187,7 @@ export class ClienteController {
         },
       }),
       limits: { fileSize: 10 * 1024 * 1024 },
-      fileFilter: (_req, file, callback) => {
-        if (!file.mimetype.startsWith('image/') && file.mimetype !== 'application/pdf') {
-          callback(
-            new BadRequestException('Envie uma imagem ou um PDF.'),
-            false,
-          );
-          return;
-        }
-        callback(null, true);
-      },
+      fileFilter: filtroImagemPdfOuGenerico,
     }),
   )
   uploadDocumentoPcd(
@@ -210,7 +199,7 @@ export class ClienteController {
     }
     return this.clienteService.atualizarDocumentoPcd(
       user.userId,
-      `/uploads/documentos/${file.filename}`,
+      `/uploads/documentos/${confirmarImagemOuPdf(file)}`,
     );
   }
 }
