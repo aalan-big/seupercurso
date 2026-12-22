@@ -648,6 +648,17 @@ function motivoInelegibilidadeParaAtleta(
     return 'Vagas esgotadas para essa categoria'
   }
 
+  return motivoPerfilAtleta(categoria, atleta)
+}
+
+// So o perfil do atleta (idade, genero, PCD), sem olhar vagas: decide se a
+// categoria "e para ele", mesmo que esteja esgotada.
+function motivoPerfilAtleta(
+  categoria: { idadeMinima: number | null; idadeMaxima: number | null; genero: string; pcd: boolean },
+  atleta: { dataNascimento: string; genero: string; pcd: boolean }
+) {
+  if (!atleta || !eventoSelecionado.value) return null
+
   if (categoria.idadeMinima !== null || categoria.idadeMaxima !== null) {
     const idade = calcularIdade(atleta.dataNascimento, eventoSelecionado.value.dataInicio)
     if (categoria.idadeMinima !== null && idade < categoria.idadeMinima) {
@@ -672,6 +683,39 @@ function motivoInelegibilidadeParaAtleta(
 const modalidadesAtivas = computed(
   () => eventoSelecionado.value?.modalidades.filter((m) => m.ativo) || []
 )
+
+// Evento com muitas opcoes (ex.: organizador que cadastrou cada faixa etaria
+// como modalidade) vira uma lista enorme. Mostramos so as modalidades com
+// alguma categoria que sirva para a idade/genero do atleta; o resto fica
+// atras de "ver todas". E so visual: o servidor continua validando tudo.
+const atletasVendoTodasModalidades = ref<Record<string, boolean>>({})
+
+function modalidadeServeParaAtleta(mod: (typeof modalidadesAtivas.value)[number], item: ItemCarrinho) {
+  const cats = mod.categorias || []
+  if (cats.length === 0) return true
+  return cats.some((c) => !motivoPerfilAtleta(c, item))
+}
+
+function modalidadesDoPerfil(item: ItemCarrinho) {
+  return modalidadesAtivas.value.filter(
+    (m) => m.id === item.modalidadeId || modalidadeServeParaAtleta(m, item)
+  )
+}
+
+// Quantas modalidades o filtro esconde. Se esconder todas (cadastro sem
+// idade/genero que bata), nao filtra nada.
+function modalidadesOcultas(item: ItemCarrinho) {
+  const doPerfil = modalidadesDoPerfil(item)
+  if (doPerfil.length === 0) return 0
+  return modalidadesAtivas.value.length - doPerfil.length
+}
+
+function modalidadesVisiveis(item: ItemCarrinho) {
+  if (atletasVendoTodasModalidades.value[item.uid] || modalidadesOcultas(item) === 0) {
+    return modalidadesAtivas.value
+  }
+  return modalidadesDoPerfil(item)
+}
 
 const loteAtivo = computed(() => {
   const agora = new Date()
@@ -867,7 +911,9 @@ const podeAvancar = computed(() => {
 })
 
 function formatarPreco(valor: number | null) {
-  return valor === null ? 'Sem preço definido' : `R$ ${valor.toFixed(2)}`
+  return valor === null
+    ? 'Sem preço definido'
+    : valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
 
 function formatarCpf(val: string | null | undefined) {
@@ -1797,9 +1843,16 @@ async function onInscrever(dadosCartao?: DadosCartaoTokenizado) {
                     Percurso / Modalidade para {{ item.nome.split(' ')[0] }}:
                   </label>
 
+                  <p
+                    v-if="modalidadesOcultas(item) > 0 && !atletasVendoTodasModalidades[item.uid]"
+                    class="text-xs text-slate-500"
+                  >
+                    Mostrando as opções para a idade e o gênero de {{ item.nome.split(' ')[0] }}.
+                  </p>
+
                   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     <button
-                      v-for="mod in modalidadesAtivas"
+                      v-for="mod in modalidadesVisiveis(item)"
                       :key="mod.id"
                       :disabled="mod.vagasRestantes !== undefined && mod.vagasRestantes !== null && mod.vagasRestantes <= 0"
                       @click="selecionarModalidadeItem(item, mod.id)"
@@ -1812,9 +1865,9 @@ async function onInscrever(dadosCartao?: DadosCartaoTokenizado) {
                           : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300'
                       ]"
                     >
-                      <div class="flex items-center justify-between">
-                        <span class="font-extrabold text-sm text-slate-900">{{ mod.nome }}</span>
-                        <span class="text-xs font-black text-orange-600">{{ formatarPreco(precoBasePara(mod.id)) }}</span>
+                      <div class="flex items-start justify-between gap-3">
+                        <span class="font-extrabold text-sm text-slate-900 min-w-0 break-words">{{ mod.nome }}</span>
+                        <span class="text-xs font-black text-orange-600 shrink-0 whitespace-nowrap">{{ formatarPreco(precoBasePara(mod.id)) }}</span>
                       </div>
                       <p v-if="mod.descricao" class="text-xs text-slate-500 line-clamp-2">{{ mod.descricao }}</p>
                       <p v-if="mod.vagasRestantes !== undefined && mod.vagasRestantes !== null && mod.vagasRestantes <= 0" class="text-xs font-bold text-rose-500">
@@ -1822,6 +1875,17 @@ async function onInscrever(dadosCartao?: DadosCartaoTokenizado) {
                       </p>
                     </button>
                   </div>
+
+                  <button
+                    v-if="modalidadesOcultas(item) > 0"
+                    type="button"
+                    class="text-xs font-bold text-orange-600 hover:text-orange-700 underline underline-offset-2"
+                    @click="atletasVendoTodasModalidades[item.uid] = !atletasVendoTodasModalidades[item.uid]"
+                  >
+                    {{ atletasVendoTodasModalidades[item.uid]
+                      ? `Mostrar só as opções de ${item.nome.split(' ')[0]}`
+                      : `Ver todas as opções (+${modalidadesOcultas(item)})` }}
+                  </button>
                 </div>
 
                 <!-- Categorias Elegíveis para Este Atleta -->
