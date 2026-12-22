@@ -206,7 +206,7 @@ function faltaNoPasso(): string | null {
   if (provaJaConfirmada.value) {
     return `${atleta.value.nome} já tem inscrição confirmada em "${provaJaConfirmada.value}". Para a outra prova, faça a inscrição separada.`
   }
-  if (desconto.value && !documento.url) return 'Envie o documento que comprova o desconto.'
+  if (desconto.value && !documento.url) return 'Falta anexar o documento com foto (RG ou CNH). Use o botão no quadro amarelo e espere aparecer o ✓ verde com o nome do arquivo antes de continuar.'
   if (passo.value === 1) return null
   for (const e of escolhas.value) {
     const { nome } = eventoPorId(e.eventoId)

@@ -625,6 +625,13 @@ function atletasSemDocumentoIdoso() {
   return carrinho.value.filter((i) => temDescontoIdoso(i) && !i.documentoIdosoUrl)
 }
 
+// O aviso antigo ("Envie o documento...") parecia falha de envio; quem via
+// achava que o site tinha dado erro. Diz o que falta e onde fazer.
+function mensagemFaltaDocumento(semDocumento: ItemCarrinho[]) {
+  const nomes = semDocumento.map((i) => i.nome).join(', ')
+  return `Falta anexar o documento com foto (RG ou CNH) de: ${nomes}. Use o botão no quadro amarelo do atleta e espere aparecer o ✓ verde com o nome do arquivo antes de continuar.`
+}
+
 function rolarParaErro() {
   if (import.meta.client) {
     nextTick(() => {
@@ -1028,7 +1035,7 @@ function avancar() {
       const semDocumento = atletasSemDocumentoIdoso()
       if (semDocumento.length > 0) {
         const nomes = semDocumento.map((i) => i.nome).join(', ')
-        erroInscricao.value = `Envie o documento que comprova o desconto (idoso ou PCD) de: ${nomes}.`
+        erroInscricao.value = mensagemFaltaDocumento(semDocumento)
         rolarParaErro()
         return
       }
@@ -1067,7 +1074,7 @@ function avancar() {
     const semDocumento = atletasSemDocumentoIdoso()
     if (semDocumento.length > 0) {
       const nomes = semDocumento.map((i) => i.nome).join(', ')
-      erroInscricao.value = `Envie o documento que comprova o desconto (idoso ou PCD) de: ${nomes}.`
+      erroInscricao.value = mensagemFaltaDocumento(semDocumento)
       rolarParaErro()
       return
     }
@@ -1256,7 +1263,7 @@ async function onInscrever(dadosCartao?: DadosCartaoTokenizado) {
 
   const semDocumento = atletasSemDocumentoIdoso()
   if (semDocumento.length > 0) {
-    erroInscricao.value = `Envie o documento que comprova o desconto (idoso ou PCD) de: ${semDocumento.map((i) => i.nome).join(', ')}.`
+    erroInscricao.value = mensagemFaltaDocumento(semDocumento)
     rolarParaErro()
     return
   }

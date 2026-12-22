@@ -14,6 +14,14 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{ selecionar: [e: Event] }>()
+
+// No computador "Tirar foto agora" so abre a pasta de arquivos, igual ao
+// outro botao, e confundia quem nao tem a foto do RG salva. Some la; no
+// celular (tela de toque) continua.
+const temTelaDeToque = ref(true)
+onMounted(() => {
+  temTelaDeToque.value = window.matchMedia?.('(pointer: coarse)').matches ?? true
+})
 </script>
 
 <template>
@@ -25,6 +33,7 @@ const emit = defineEmits<{ selecionar: [e: Event] }>()
 
     <div class="flex flex-wrap gap-2">
       <label
+        v-if="temTelaDeToque"
         class="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-orange-500 text-white text-xs font-bold cursor-pointer hover:bg-orange-600 transition"
         :class="{ 'opacity-60 pointer-events-none': enviando }"
       >
@@ -41,6 +50,10 @@ const emit = defineEmits<{ selecionar: [e: Event] }>()
         <input type="file" accept="image/*,application/pdf" class="hidden" @change="emit('selecionar', $event)" />
       </label>
     </div>
+
+    <p v-if="!enviado && !enviando && !erro" class="text-[11px] text-slate-500">
+      Depois de escolher, espere aparecer o ✓ verde com o nome do arquivo.
+    </p>
 
     <p v-if="erro" class="flex items-start gap-1.5 text-xs font-semibold text-red-700">
       <AlertTriangle class="w-4 h-4 shrink-0 text-red-600" />
